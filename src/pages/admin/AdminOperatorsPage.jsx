@@ -1,0 +1,291 @@
+import { useCallback, useEffect, useState } from 'react'
+import Icon from '../../components/ui/Icon.jsx'
+import {
+  getAdminOperators,
+  saveOperator,
+} from '../../services/serviceRequestService.js'
+
+const emptyOperator = {
+  user_id: '',
+  full_name: '',
+  identification_number: '',
+  phone: '',
+  email: '',
+  province: 'Panamá',
+  district: '',
+  coverage_area: '',
+  availability: 'offline',
+  vehicleMake: '',
+  vehicleModel: '',
+  vehiclePlate: '',
+}
+
+function AdminOperatorsPage() {
+  const [operators, setOperators] = useState([])
+  const [form, setForm] = useState(emptyOperator)
+  const [editingId, setEditingId] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  const loadOperators = useCallback(async () => {
+    try {
+      setOperators(await getAdminOperators())
+      setError('')
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : 'No se pudieron cargar los operadores.',
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadOperators()
+  }, [loadOperators])
+
+  function editOperator(operator) {
+    const vehicle = operator.operator_vehicles?.[0]
+    setEditingId(operator.id)
+    setForm({
+      user_id: operator.user_id || '',
+      full_name: operator.full_name,
+      identification_number: operator.identification_number,
+      phone: operator.phone,
+      email: operator.email || '',
+      province: operator.province,
+      district: operator.district || '',
+      coverage_area: operator.coverage_area || '',
+      availability: operator.availability,
+      vehicleMake: vehicle?.make || '',
+      vehicleModel: vehicle?.model || '',
+      vehiclePlate: vehicle?.plate || '',
+    })
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault()
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      await saveOperator({
+        ...form,
+        id: editingId || undefined,
+        user_id: form.user_id.trim() || null,
+      })
+      setForm(emptyOperator)
+      setEditingId('')
+      setNotice('Los datos del operador se guardaron.')
+      await loadOperators()
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error
+          ? saveError.message
+          : 'No se pudo guardar el operador.',
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div>
+      <div>
+        <p className="section-eyebrow">Despacho</p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">
+          Operadores
+        </h1>
+        <p className="mt-2 text-sm text-slate-600">
+          Registra conductores y vincula una cuenta de Auth para que compartan
+          GPS desde el portal de operador.
+        </p>
+      </div>
+
+      {error && <Alert message={error} />}
+      {notice && (
+        <p className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          {notice}
+        </p>
+      )}
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
+        <form
+          className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5"
+          onSubmit={handleSubmit}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-semibold text-slate-950">
+              {editingId ? 'Editar operador' : 'Registrar operador'}
+            </h2>
+            {editingId && (
+              <button
+                className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                onClick={() => {
+                  setEditingId('')
+                  setForm(emptyOperator)
+                }}
+                type="button"
+              >
+                Cancelar edición
+              </button>
+            )}
+          </div>
+          <Input label="Nombre completo" name="full_name" onChange={setForm} required value={form.full_name} />
+          <Input label="Documento de identificación" name="identification_number" onChange={setForm} required value={form.identification_number} />
+          <Input label="Teléfono" name="phone" onChange={setForm} required type="tel" value={form.phone} />
+          <Input label="Correo" name="email" onChange={setForm} type="email" value={form.email} />
+          <Input
+            label="ID de usuario Supabase Auth (para acceso GPS)"
+            name="user_id"
+            onChange={setForm}
+            value={form.user_id}
+          />
+          <p className="-mt-2 text-xs leading-5 text-slate-500">
+            El usuario debe existir en Authentication. No se crea una cuenta
+            ni se asignan contraseñas desde esta pantalla.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input label="Provincia" name="province" onChange={setForm} required value={form.province} />
+            <Input label="Distrito" name="district" onChange={setForm} value={form.district} />
+          </div>
+          <Input label="Cobertura" name="coverage_area" onChange={setForm} value={form.coverage_area} />
+          <label className="block text-sm font-medium text-slate-700">
+            Disponibilidad administrativa
+            <select
+              className="auth-input"
+              name="availability"
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  availability: event.target.value,
+                }))
+              }
+              value={form.availability}
+            >
+              <option value="offline">Desconectado</option>
+              <option value="available">Disponible (requiere GPS reciente)</option>
+              <option value="out_of_service">Fuera de servicio</option>
+            </select>
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input label="Marca de grúa" name="vehicleMake" onChange={setForm} value={form.vehicleMake} />
+            <Input label="Modelo de grúa" name="vehicleModel" onChange={setForm} value={form.vehicleModel} />
+          </div>
+          <Input label="Placa de grúa" name="vehiclePlate" onChange={setForm} required value={form.vehiclePlate} />
+          <button
+            className="min-h-11 w-full rounded-lg bg-blue-800 px-4 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-50"
+            disabled={saving}
+            type="submit"
+          >
+            {saving ? 'Guardando...' : editingId ? 'Guardar cambios' : 'Registrar operador'}
+          </button>
+        </form>
+
+        <section>
+          <h2 className="mb-3 font-semibold text-slate-950">
+            Operadores registrados
+          </h2>
+          {loading ? (
+            <p className="text-sm text-slate-500">Cargando operadores...</p>
+          ) : operators.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">
+              Aún no hay operadores registrados.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {operators.map((operator) => {
+                const stale =
+                  !operator.last_seen_at ||
+                  Date.now() - new Date(operator.last_seen_at).getTime() >
+                    2 * 60 * 1000
+                return (
+                  <article
+                    className="rounded-2xl border border-slate-200 bg-white p-5"
+                    key={operator.id}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="font-semibold text-slate-950">
+                          {operator.full_name}
+                        </h3>
+                        <p className="mt-1 text-sm text-slate-600">
+                          {operator.phone} · {operator.province}
+                          {operator.district ? `, ${operator.district}` : ''}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {operator.operator_vehicles?.map((vehicle) =>
+                            [vehicle.make, vehicle.model, vehicle.plate]
+                              .filter(Boolean)
+                              .join(' · '),
+                          ).join(', ') || 'Grúa sin registrar'}
+                        </p>
+                        <p className="mt-2 text-xs text-slate-500">
+                          {operator.availability === 'available' && stale
+                            ? 'GPS desactualizado; no se asignará como disponible.'
+                            : `Estado: ${operator.availability}`}
+                        </p>
+                      </div>
+                      <button
+                        aria-label={`Editar ${operator.full_name}`}
+                        className="grid size-9 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+                        onClick={() => editOperator(operator)}
+                        type="button"
+                      >
+                        <Icon name="settings" />
+                      </button>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  )
+}
+
+function Input({
+  label,
+  name,
+  onChange,
+  required = false,
+  type = 'text',
+  value,
+}) {
+  return (
+    <label className="block text-sm font-medium text-slate-700">
+      {label}
+      <input
+        className="auth-input"
+        maxLength={120}
+        name={name}
+        onChange={(event) =>
+          onChange((current) => ({ ...current, [name]: event.target.value }))
+        }
+        required={required}
+        type={type}
+        value={value}
+      />
+    </label>
+  )
+}
+
+function Alert({ message }) {
+  return (
+    <p
+      aria-live="polite"
+      className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+      role="alert"
+    >
+      {message}
+    </p>
+  )
+}
+
+export default AdminOperatorsPage

@@ -1,0 +1,85 @@
+const cache = new Map()
+const pendingRequests = new Map()
+let requestQueue = Promise.resolve()
+let lastRequestAt = 0
+
+function formatAddress(address = {}) {
+  const road = [address.road, address.house_number].filter(Boolean).join(' ')
+  const parts = [
+    road,
+    address.neighbourhood ||
+      address.suburb ||
+      address.quarter ||
+      address.city_district,
+    address.city || address.town || address.village || address.municipality,
+    address.state,
+  ].filter(Boolean)
+
+  return [...new Set(parts)].join(', ')
+}
+
+async function fetchAddress(latitude, longitude) {
+  const elapsed = Date.now() - lastRequestAt
+  if (elapsed < 1100) {
+    await new Promise((resolve) => {
+      window.setTimeout(resolve, 1100 - elapsed)
+    })
+  }
+  lastRequestAt = Date.now()
+
+  const params = new URLSearchParams({
+    addressdetails: '1',
+    'accept-language': 'es',
+    format: 'jsonv2',
+    lat: latitude.toFixed(5),
+    lon: longitude.toFixed(5),
+    zoom: '18',
+  })
+  const response = await fetch(
+    `https://nominatim.openstreetmap.org/reverse?${params.toString()}`,
+    {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),
+    },
+  )
+  if (!response.ok) {
+    throw new Error(`No se pudo resolver la ubicación (${response.status}).`)
+  }
+
+  const result = await response.json()
+  return formatAddress(result.address) || result.name || result.display_name || ''
+}
+
+export function reverseGeocode(latitude, longitude) {
+  if (
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude) ||
+    latitude < -90 ||
+    latitude > 90 ||
+    longitude < -180 ||
+    longitude > 180
+  ) {
+    return Promise.reject(new Error('Las coordenadas no son válidas.'))
+  }
+
+  const key = `${latitude.toFixed(5)},${longitude.toFixed(5)}`
+  if (cache.has(key)) return Promise.resolve(cache.get(key))
+  if (pendingRequests.has(key)) return pendingRequests.get(key)
+
+  const request = requestQueue.then(() => fetchAddress(latitude, longitude))
+  requestQueue = request.then(
+    () => undefined,
+    () => undefined,
+  )
+  const cachedRequest = request.then((address) => {
+    cache.set(key, address)
+    return address
+  })
+  pendingRequests.set(key, cachedRequest)
+  cachedRequest.then(
+    () => pendingRequests.delete(key),
+    () => pendingRequests.delete(key),
+  )
+
+  return cachedRequest
+}

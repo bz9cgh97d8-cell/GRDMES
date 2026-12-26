@@ -1,0 +1,333 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import LocationAddress from '../../components/maps/LocationAddress.jsx'
+import MapLibreMap from '../../components/maps/MapLibreMap.jsx'
+import Icon from '../../components/ui/Icon.jsx'
+import openFreeMapProvider from '../../services/maps/openFreeMapProvider.js'
+import {
+  getAdminOperators,
+  getAdminTowRequests,
+  subscribeToAdminOperatorLocations,
+  subscribeToAdminTowRequests,
+} from '../../services/serviceRequestService.js'
+import { supabaseClient } from '../../lib/supabaseClient.js'
+
+const initialCenter = [-79.63, 8.94]
+const operatorActiveStatuses = new Set([
+  'operator_assigned',
+  'accepted',
+  'picked_up',
+  'delivered',
+  'operator_en_route',
+  'operator_on_site',
+])
+const requestStatusLabels = {
+  operator_assigned: 'Pendiente de aceptación',
+  accepted: 'Aceptada',
+  picked_up: 'Recogido',
+  delivered: 'Entregado',
+  operator_en_route: 'Operador en camino',
+  operator_on_site: 'Operador en ubicación',
+}
+
+function AdminMapPage() {
+  const [operators, setOperators] = useState([])
+  const [requests, setRequests] = useState([])
+  const [selectedOperatorId, setSelectedOperatorId] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [currentTime, setCurrentTime] = useState(() => Date.now())
+
+  const loadMapData = useCallback(async () => {
+    try {
+      const [nextOperators, nextRequests] = await Promise.all([
+        getAdminOperators(),
+        getAdminTowRequests(),
+      ])
+      setOperators(nextOperators)
+      setRequests(nextRequests)
+      setError('')
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : 'No se pudieron cargar las posiciones GPS.',
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadMapData()
+    const operatorChannel = subscribeToAdminOperatorLocations(loadMapData)
+    const requestChannel = subscribeToAdminTowRequests(loadMapData)
+    const refreshInterval = window.setInterval(loadMapData, 30000)
+    const freshnessInterval = window.setInterval(
+      () => setCurrentTime(Date.now()),
+      15000,
+    )
+
+    return () => {
+      window.clearInterval(refreshInterval)
+      window.clearInterval(freshnessInterval)
+      supabaseClient?.removeChannel(operatorChannel)
+      supabaseClient?.removeChannel(requestChannel)
+    }
+  }, [loadMapData])
+
+  const freshOperators = operators.filter((operator) => {
+    const age = operator.last_seen_at
+      ? currentTime - new Date(operator.last_seen_at).getTime()
+      : Number.POSITIVE_INFINITY
+    const isFresh =
+      age >= 0 &&
+      age < 2 * 60 * 1000 &&
+      operator.current_latitude !== null &&
+      operator.current_longitude !== null
+
+    return (
+      isFresh &&
+      ['available', 'busy'].includes(operator.availability)
+    )
+  })
+
+  const activeRequests = requests.filter((request) =>
+    operatorActiveStatuses.has(request.status),
+  )
+
+  const mapMarkers = useMemo(
+    () =>
+      freshOperators.map((operator) => ({
+        id: `operator:${operator.id}`,
+        label: `${operator.full_name} · ${
+          operator.availability === 'available' ? 'Disponible' : 'En asistencia'
+        }`,
+        color: operator.availability === 'available' ? '#15803d' : '#dc2626',
+        icon: 'tow',
+        coordinates: [operator.current_longitude, operator.current_latitude],
+      })),
+    [freshOperators],
+  )
+
+  const selectedOperator = freshOperators.find(
+    (operator) => operator.id === selectedOperatorId,
+  )
+  const selectedRequests = activeRequests.filter(
+    (request) => request.assigned_operator_id === selectedOperatorId,
+  )
+  const availableCount = freshOperators.filter(
+    (operator) => operator.availability === 'available',
+  ).length
+  const busyCount = freshOperators.length - availableCount
+
+  return (
+    <div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="section-eyebrow">Despacho</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">
+            Mapa en tiempo real
+          </h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Ubicación en vivo de operadores de grúa conectados.
+          </p>
+        </div>
+        <span className="inline-flex w-fit items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600">
+          <span
+            className={`size-2 rounded-full ${loading ? 'bg-amber-500' : error ? 'bg-red-500' : 'bg-emerald-500'}`}
+          />
+          {loading ? 'Cargando GPS' : error ? 'Conexión con error' : 'GPS y cambios en vivo'}
+        </span>
+      </div>
+
+      {error && (
+        <p className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <section
+          aria-label="Ubicación de operadores de grúa"
+          className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 sm:p-4"
+        >
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
+            <p className="text-sm font-semibold text-slate-800">
+              {freshOperators.length} operador
+              {freshOperators.length === 1 ? '' : 'es'} conectado
+              {freshOperators.length === 1 ? '' : 's'}
+            </p>
+            <div className="flex flex-wrap gap-3 text-xs text-slate-600">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full bg-green-700" />
+                {availableCount} disponible{availableCount === 1 ? '' : 's'}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full bg-red-600" />
+                {busyCount} en asistencia
+              </span>
+            </div>
+          </div>
+          <div className="h-[min(68vh,720px)] min-h-[430px]">
+            <MapLibreMap
+              center={
+                selectedOperator
+                  ? [
+                      selectedOperator.current_longitude,
+                      selectedOperator.current_latitude,
+                    ]
+                  : initialCenter
+              }
+              markers={mapMarkers}
+              onMarkerSelect={(markerId) =>
+                setSelectedOperatorId(markerId.replace('operator:', ''))
+              }
+              provider={openFreeMapProvider}
+              zoom={selectedOperator ? 14 : 10}
+            />
+          </div>
+          <p className="px-1 pt-3 text-xs leading-5 text-slate-500">
+            Selecciona un icono de grúa para ver sus datos. Las posiciones se
+            actualizan en vivo y se ocultan si llevan más de dos minutos sin
+            actualizarse.
+          </p>
+        </section>
+
+        <aside className="space-y-5">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-950">
+                  Operadores activos
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Solo grúas con GPS reciente.
+                </p>
+              </div>
+              <Icon className="text-blue-800" name="tow" />
+            </div>
+            {freshOperators.length === 0 ? (
+              <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
+                No hay operadores disponibles o atendiendo con GPS reciente.
+              </p>
+            ) : (
+              <ul className="mt-4 space-y-2">
+                {freshOperators.map((operator) => (
+                  <li key={operator.id}>
+                    <button
+                      className={`flex min-h-12 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition ${
+                        selectedOperatorId === operator.id
+                          ? 'border-blue-300 bg-blue-50'
+                          : 'border-slate-200 hover:bg-slate-50'
+                      }`}
+                      onClick={() => setSelectedOperatorId(operator.id)}
+                      type="button"
+                    >
+                      <span
+                        className={`grid size-9 shrink-0 place-items-center rounded-full text-white ${
+                          operator.availability === 'available'
+                            ? 'bg-green-700'
+                            : 'bg-red-600'
+                        }`}
+                      >
+                        <Icon className="size-5" name="tow" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-slate-900">
+                          {operator.full_name}
+                        </span>
+                        <span className="mt-0.5 block text-xs text-slate-600">
+                          {operator.availability === 'available'
+                            ? 'Disponible'
+                            : 'En asistencia'}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-5">
+            <h2 className="text-sm font-semibold text-slate-950">
+              {selectedOperator
+                ? 'Detalle del operador'
+                : 'Detalle en tiempo real'}
+            </h2>
+            {selectedOperator ? (
+              <div className="mt-3 space-y-2 text-sm">
+                <p className="font-medium text-slate-900">{selectedOperator.full_name}</p>
+                <p className="text-slate-600">{selectedOperator.phone}</p>
+                <p className="text-slate-600">{selectedOperator.email}</p>
+                <p className="text-slate-600">
+                  {selectedOperator.availability === 'available'
+                    ? 'Disponible'
+                    : 'En asistencia'}
+                  {' · '}
+                  {[selectedOperator.district, selectedOperator.province]
+                    .filter(Boolean)
+                    .join(', ')}
+                </p>
+                <p className="text-xs text-slate-500">
+                  GPS {new Date(selectedOperator.last_seen_at).toLocaleTimeString('es-PA')}
+                </p>
+                {selectedOperator.availability === 'busy' && (
+                  <div className="mt-4 border-t border-slate-200 pt-4">
+                    <h3 className="font-semibold text-slate-900">
+                      Asistencia asignada
+                    </h3>
+                    {selectedRequests.length > 0 ? (
+                      <div className="mt-3 space-y-4">
+                        {selectedRequests.map((request) => (
+                          <div className="space-y-2 text-sm" key={request.id}>
+                            <p className="font-medium text-slate-900">
+                              Solicitud {request.request_number}
+                            </p>
+                            <p className="text-slate-600">
+                              Estado: {requestStatusLabels[request.status] || request.status}
+                            </p>
+                            <p className="text-slate-600">
+                              Teléfono del cliente: {request.customer_phone}
+                            </p>
+                            <LocationAddress
+                              address={request.pickup_address}
+                              district={request.pickup_district}
+                              fallback="Ubicación GPS del cliente"
+                              label="Ubicación del cliente"
+                              latitude={request.pickup_latitude}
+                              longitude={request.pickup_longitude}
+                              province={request.pickup_province}
+                            />
+                            <LocationAddress
+                              address={request.destination_address}
+                              fallback="Ubicación GPS del destino"
+                              label="Destino"
+                              latitude={request.destination_latitude}
+                              longitude={request.destination_longitude}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-sm text-slate-600">
+                        No hay una asistencia activa asignada a este operador.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="mt-2 text-sm leading-6 text-slate-600">
+                Selecciona un operador en el mapa o en la lista para ver sus
+                datos y, si está en asistencia, la información del servicio.
+              </p>
+            )}
+          </section>
+        </aside>
+      </div>
+    </div>
+  )
+}
+
+export default AdminMapPage
