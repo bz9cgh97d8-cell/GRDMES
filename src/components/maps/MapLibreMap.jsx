@@ -18,9 +18,13 @@ const markerSvgNamespace = 'http://www.w3.org/2000/svg'
 
 function updateMarkerElement(element, item) {
   const isTowMarker = item.icon === 'tow'
-  element.className = isTowMarker
-    ? 'map-marker map-marker--tow'
-    : 'map-marker'
+  element.className = [
+    'map-marker',
+    isTowMarker && 'map-marker--tow',
+    item.draggable && 'map-marker--draggable',
+  ]
+    .filter(Boolean)
+    .join(' ')
   element.setAttribute('aria-label', item.label || 'Ubicación')
   element.title = item.label || 'Ubicación'
   element.style.backgroundColor = item.color || defaultMarkerColor
@@ -72,6 +76,7 @@ function MapLibreMap({
   marker,
   markers = emptyMarkers,
   onMarkerSelect,
+  onMarkerDragEnd,
   onLocationSelect,
   provider,
   selectionEnabled = false,
@@ -82,6 +87,8 @@ function MapLibreMap({
   const markersRef = useRef(new Map())
   const onLocationSelectRef = useRef(onLocationSelect)
   const onMarkerSelectRef = useRef(onMarkerSelect)
+  const onMarkerDragEndRef = useRef(onMarkerDragEnd)
+  const selectionEnabledRef = useRef(selectionEnabled)
   const initialViewRef = useRef({ center, zoom })
   const [loaded, setLoaded] = useState(false)
   const [mapError, setMapError] = useState('')
@@ -108,6 +115,14 @@ function MapLibreMap({
   useEffect(() => {
     onMarkerSelectRef.current = onMarkerSelect
   }, [onMarkerSelect])
+
+  useEffect(() => {
+    onMarkerDragEndRef.current = onMarkerDragEnd
+  }, [onMarkerDragEnd])
+
+  useEffect(() => {
+    selectionEnabledRef.current = selectionEnabled
+  }, [selectionEnabled])
 
   useEffect(() => {
     if (!containerRef.current) return undefined
@@ -137,7 +152,9 @@ function MapLibreMap({
       )
     })
     map.on('click', (event) => {
-      onLocationSelectRef.current?.([event.lngLat.lng, event.lngLat.lat])
+      if (selectionEnabledRef.current) {
+        onLocationSelectRef.current?.([event.lngLat.lng, event.lngLat.lat])
+      }
     })
 
     return () => {
@@ -186,12 +203,18 @@ function MapLibreMap({
         mapMarker = new Marker({
           element,
           color: item.color || defaultMarkerColor,
+          draggable: Boolean(item.draggable),
         })
           .setLngLat(item.coordinates)
           .addTo(mapRef.current)
+        mapMarker.on('dragend', () => {
+          const position = mapMarker.getLngLat()
+          onMarkerDragEndRef.current?.(item.id, [position.lng, position.lat])
+        })
         markersRef.current.set(item.id, mapMarker)
       } else {
         mapMarker.setLngLat(item.coordinates)
+        mapMarker.setDraggable(Boolean(item.draggable))
         const element = mapMarker.getElement()
         updateMarkerElement(element, item)
       }
@@ -203,7 +226,7 @@ function MapLibreMap({
       <div
         aria-label={
           selectionEnabled
-            ? `Mapa base de ${provider.label}. Haz clic una vez para fijar la ubicación.`
+            ? `Mapa base de ${provider.label}. Toca el mapa o arrastra el marcador para fijar la ubicación.`
             : `Mapa base de ${provider.label}.`
         }
         className="absolute inset-0"

@@ -372,6 +372,18 @@ a {
   outline-offset: 2px;
 }
 
+.map-marker--draggable {
+  width: 2rem;
+  height: 2rem;
+  border-width: 3px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.map-marker--draggable:active {
+  cursor: grabbing;
+}
+
 .map-marker--tow {
   display: grid;
   width: 2.5rem;

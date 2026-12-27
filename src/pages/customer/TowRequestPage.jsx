@@ -5,14 +5,23 @@ import Icon from '../../components/ui/Icon.jsx'
 import MapLibreMap from '../../components/maps/MapLibreMap.jsx'
 import useAuth from '../../contexts/useAuth.js'
 import openFreeMapProvider from '../../services/maps/openFreeMapProvider.js'
-import { reverseGeocode } from '../../services/maps/reverseGeocode.js'
+import {
+  reverseGeocode,
+  searchLocations,
+} from '../../services/maps/reverseGeocode.js'
 import {
   createTowRequest,
   getCustomerMemberships,
+  getNearbyOperatorEstimates,
 } from '../../services/serviceRequestService.js'
 
 const initialCenter = [-79.5199, 8.9824]
-const stepLabels = ['Vehículo y zona', 'Ubicación', 'Confirmación']
+const stepLabels = [
+  'Vehículo y zona',
+  'Ubicación',
+  'Operadores cercanos',
+  'Confirmación',
+]
 
 function TowRequestPage() {
   const { session } = useAuth()
@@ -27,6 +36,19 @@ function TowRequestPage() {
   const [pickupAddressStatus, setPickupAddressStatus] = useState('')
   const [destinationAddressStatus, setDestinationAddressStatus] = useState('')
   const [locating, setLocating] = useState(false)
+  const [operatorSearch, setOperatorSearch] = useState({
+    status: 'idle',
+    estimates: [],
+    availableOperatorsCount: 0,
+    trafficAvailable: false,
+    error: '',
+  })
+  const [destinationSearch, setDestinationSearch] = useState({
+    query: '',
+    status: 'idle',
+    results: [],
+    error: '',
+  })
   const pickupGeocodeRequest = useRef(0)
   const destinationGeocodeRequest = useRef(0)
   const [pickupLocation, setPickupLocation] = useState(null)
@@ -90,20 +112,36 @@ function TowRequestPage() {
     [],
   )
 
+  const setDestinationPoint = useCallback((coordinates, address = '') => {
+    setDestinationLocation(coordinates)
+    setForm((current) => ({ ...current, destinationAddress: address }))
+    setSelectingDestination(false)
+    setLocationMessage(
+      address ? 'Destino encontrado y fijado.' : 'Destino fijado en el mapa.',
+    )
+    if (address) {
+      destinationGeocodeRequest.current += 1
+      setDestinationAddressStatus('Referencia completada desde el lugar buscado.')
+    } else {
+      resolveAddress(
+        coordinates[1],
+        coordinates[0],
+        'destinationAddress',
+        destinationGeocodeRequest,
+        setDestinationAddressStatus,
+      )
+    }
+  }, [resolveAddress])
+
   const handleDestinationLocationSelect = useCallback((coordinates) => {
     if (!selectingDestination || !pickupLocation) return
-    setDestinationLocation(coordinates)
-    setForm((current) => ({ ...current, destinationAddress: '' }))
-    setSelectingDestination(false)
-    setLocationMessage('Destino fijado en el mapa.')
-    resolveAddress(
-      coordinates[1],
-      coordinates[0],
-      'destinationAddress',
-      destinationGeocodeRequest,
-      setDestinationAddressStatus,
-    )
-  }, [pickupLocation, resolveAddress, selectingDestination])
+    setDestinationPoint(coordinates)
+  }, [pickupLocation, selectingDestination, setDestinationPoint])
+
+  const handleMarkerDragEnd = useCallback((markerId, coordinates) => {
+    if (markerId !== 'destination-location') return
+    setDestinationPoint(coordinates)
+  }, [setDestinationPoint])
 
   function updateForm(event) {
     const { name, value } = event.target
@@ -126,6 +164,83 @@ function TowRequestPage() {
     }))
   }
 
+  function updateDestinationSearch(event) {
+    setDestinationSearch({
+      query: event.target.value,
+      status: 'idle',
+      results: [],
+      error: '',
+    })
+  }
+
+  async function searchDestination(event) {
+    event.preventDefault()
+    setDestinationSearch((current) => ({
+      ...current,
+      status: 'loading',
+      results: [],
+      error: '',
+    }))
+    try {
+      const results = await searchLocations(destinationSearch.query)
+      setDestinationSearch((current) => ({
+        ...current,
+        status: 'complete',
+        results,
+        error: '',
+      }))
+    } catch (error) {
+      setDestinationSearch((current) => ({
+        ...current,
+        status: 'error',
+        results: [],
+        error:
+          error instanceof Error
+            ? error.message
+            : 'No se pudo buscar este destino.',
+      }))
+    }
+  }
+
+  function selectDestinationResult(result) {
+    setDestinationPoint(result.coordinates, result.label)
+    setDestinationSearch((current) => ({
+      ...current,
+      status: 'idle',
+      results: [],
+    }))
+  }
+
+  async function loadNearbyOperators() {
+    if (!pickupLocation) return
+    setOperatorSearch({
+      status: 'loading',
+      estimates: [],
+      availableOperatorsCount: 0,
+      trafficAvailable: false,
+      error: '',
+    })
+
+    try {
+      const result = await getNearbyOperatorEstimates(pickupLocation)
+      setOperatorSearch({
+        ...result,
+        error: '',
+      })
+    } catch (error) {
+      setOperatorSearch({
+        status: 'error',
+        estimates: [],
+        availableOperatorsCount: 0,
+        trafficAvailable: false,
+        error:
+          error instanceof Error
+            ? error.message
+            : 'No se pudieron consultar los operadores cercanos.',
+      })
+    }
+  }
+
   function continueToNextStep() {
     setSubmitError('')
     if (step === 1 && !form.customerPhone.trim()) {
@@ -138,6 +253,11 @@ function TowRequestPage() {
     }
     if (step === 2 && !destinationLocation) {
       setSubmitError('Selecciona el punto de destino en el mapa.')
+      return
+    }
+    if (step === 2) {
+      setStep(3)
+      void loadNearbyOperators()
       return
     }
     setStep((current) => Math.min(current + 1, stepLabels.length))
@@ -238,7 +358,7 @@ function TowRequestPage() {
         ? [
             {
               id: 'pickup-location',
-              label: 'Punto de recogida',
+              label: form.pickupAddress || 'Ubicación actual (GPS)',
               coordinates: pickupLocation,
               color: '#981b2b',
             },
@@ -248,14 +368,20 @@ function TowRequestPage() {
         ? [
             {
               id: 'destination-location',
-              label: 'Punto de destino',
+              label: form.destinationAddress || 'Destino (arrastra para ajustar)',
               coordinates: destinationLocation,
               color: '#2f2f33',
+              draggable: true,
             },
           ]
         : []),
     ],
-    [destinationLocation, pickupLocation],
+    [
+      destinationLocation,
+      form.destinationAddress,
+      form.pickupAddress,
+      pickupLocation,
+    ],
   )
   const mapFitCoordinates = useMemo(
     () =>
@@ -444,6 +570,86 @@ function TowRequestPage() {
                   </div>
                 )}
               </div>
+              {pickupLocation && (
+                <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <label
+                    className="block text-sm font-semibold text-slate-800"
+                    htmlFor="destination-search"
+                  >
+                    Busca el destino por nombre o dirección
+                  </label>
+                  <form
+                    className="mt-2 flex flex-col gap-2 sm:flex-row"
+                    onSubmit={searchDestination}
+                  >
+                    <input
+                      autoComplete="street-address"
+                      className="auth-input mt-0 min-w-0 flex-1"
+                      id="destination-search"
+                      maxLength={120}
+                      onChange={updateDestinationSearch}
+                      placeholder="Ej. Albrook Mall, Panamá"
+                      value={destinationSearch.query}
+                    />
+                    <button
+                      className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-800 px-4 text-sm font-semibold text-white transition hover:bg-blue-900 disabled:cursor-wait disabled:opacity-60"
+                      disabled={destinationSearch.status === 'loading'}
+                      type="submit"
+                    >
+                      <Icon className="size-4" name="map-pin" />
+                      {destinationSearch.status === 'loading'
+                        ? 'Buscando...'
+                        : 'Buscar destino'}
+                    </button>
+                  </form>
+                  <p className="mt-2 text-xs leading-5 text-slate-500">
+                    Elige un resultado para fijarlo. También puedes arrastrar
+                    el marcador oscuro en el mapa para ajustar el punto exacto.
+                  </p>
+                  {destinationSearch.status === 'error' && (
+                    <p
+                      aria-live="polite"
+                      className="mt-2 text-sm text-red-700"
+                      role="alert"
+                    >
+                      {destinationSearch.error}
+                    </p>
+                  )}
+                  {destinationSearch.status === 'complete' &&
+                    destinationSearch.results.length === 0 && (
+                      <p
+                        aria-live="polite"
+                        className="mt-2 text-sm text-slate-600"
+                        role="status"
+                      >
+                        No se encontraron lugares. Prueba con otro nombre o
+                        dirección.
+                      </p>
+                    )}
+                  {destinationSearch.results.length > 0 && (
+                    <ul
+                      aria-label="Resultados de búsqueda de destinos"
+                      className="mt-3 divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-white"
+                    >
+                      {destinationSearch.results.map((result, index) => (
+                        <li key={`${result.coordinates.join(',')}-${index}`}>
+                          <button
+                            className="flex min-h-12 w-full items-center gap-3 px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-blue-50 hover:text-blue-900 focus-visible:bg-blue-50 focus-visible:outline-none"
+                            onClick={() => selectDestinationResult(result)}
+                            type="button"
+                          >
+                            <Icon
+                              className="size-4 shrink-0 text-blue-800"
+                              name="map-pin"
+                            />
+                            <span>{result.label}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
               <div className="mt-3 grid gap-3 sm:grid-cols-2 sm:gap-4">
                 <Field
                   label="Referencia de recogida (opcional)"
@@ -482,6 +688,7 @@ function TowRequestPage() {
                   center={mapCenter}
                   fitCoordinates={mapFitCoordinates}
                   markers={locationMarkers}
+                  onMarkerDragEnd={handleMarkerDragEnd}
                   onLocationSelect={handleDestinationLocationSelect}
                   provider={openFreeMapProvider}
                   selectionEnabled={Boolean(
@@ -494,6 +701,142 @@ function TowRequestPage() {
           )}
 
           {step === 3 && (
+            <section className="space-y-5">
+              <div>
+                <p className="section-eyebrow">Despacho automático</p>
+                <h2 className="mt-2 text-xl font-semibold text-slate-950">
+                  Operadores cercanos
+                </h2>
+                <p className="mt-2 text-sm leading-6 text-slate-600">
+                  Al confirmar, el sistema asignará automáticamente la
+                  asistencia al operador disponible más cercano y la enviará a
+                  su panel.
+                </p>
+                {operatorSearch.availableOperatorsCount >
+                  operatorSearch.estimates.length && (
+                  <p className="mt-2 text-xs text-slate-500">
+                    Mostrando {operatorSearch.estimates.length} de{' '}
+                    {operatorSearch.availableOperatorsCount} operadores
+                    disponibles, ordenados por cercanía.
+                  </p>
+                )}
+              </div>
+
+              {operatorSearch.status === 'loading' && (
+                <div
+                  aria-label="Buscando operadores disponibles"
+                  className="space-y-3"
+                  role="status"
+                >
+                  <span className="sr-only">
+                    Consultando disponibilidad y rutas...
+                  </span>
+                  {[1, 2, 3].map((placeholder) => (
+                    <div
+                      aria-hidden="true"
+                      className="animate-pulse rounded-xl border border-slate-200 p-4"
+                      key={placeholder}
+                    >
+                      <div className="h-4 w-40 rounded bg-slate-200" />
+                      <div className="mt-3 h-4 w-56 rounded bg-slate-100" />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {operatorSearch.status === 'empty' && (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">
+                  No hay operadores disponibles con GPS reciente en este
+                  momento. Puedes enviar la solicitud; quedará pendiente y se
+                  asignará cuando haya una unidad disponible.
+                </p>
+              )}
+
+              {operatorSearch.status === 'error' && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                  <p className="text-sm leading-6 text-amber-900">
+                    {operatorSearch.error} Al confirmar, el servidor aún
+                    intentará asignar al operador más cercano con GPS reciente.
+                  </p>
+                  <button
+                    className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg border border-amber-300 bg-white px-3 text-sm font-semibold text-amber-950 transition hover:bg-amber-100"
+                    onClick={() => void loadNearbyOperators()}
+                    type="button"
+                  >
+                    <Icon className="size-4" name="refresh" />
+                    Intentar de nuevo
+                  </button>
+                </div>
+              )}
+
+              {operatorSearch.estimates.length > 0 && (
+                <div className="space-y-3">
+                  {operatorSearch.estimates.map((estimate, index) => (
+                    <article
+                      className={`rounded-xl border p-4 transition ${
+                        index === 0
+                          ? 'border-blue-300 bg-blue-50/70 shadow-sm'
+                          : 'border-slate-200 bg-white'
+                      }`}
+                      key={`${estimate.label}-${index}`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="font-semibold text-slate-950">
+                          {estimate.label}
+                        </h3>
+                        {index === 0 && (
+                          <span className="rounded-full bg-blue-800 px-2.5 py-1 text-xs font-semibold text-white">
+                            Asignación automática
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-700">
+                        <span className="inline-flex items-center gap-2">
+                          <Icon
+                            className="size-4 text-blue-800"
+                            name="map-pin"
+                          />
+                          {estimate.distanceKm} km
+                          {estimate.distanceType === 'straight_line'
+                            ? ' en línea recta'
+                            : ' por carretera'}
+                        </span>
+                        <span className="inline-flex items-center gap-2">
+                          <Icon
+                            className="size-4 text-blue-800"
+                            name="clock"
+                          />
+                          {estimate.etaMinutes
+                            ? `Llegada aprox. en ${estimate.etaMinutes} min`
+                            : 'Tiempo de llegada no disponible'}
+                        </span>
+                      </div>
+                      {estimate.etaMinutes &&
+                        estimate.distanceType === 'road' && (
+                          <p className="mt-2 text-xs leading-5 text-slate-500">
+                            ETA calculada con tráfico actual.
+                            {estimate.trafficDelaySeconds > 0 &&
+                              ` El tráfico añade aprox. ${Math.ceil(estimate.trafficDelaySeconds / 60)} min.`}
+                          </p>
+                        )}
+                    </article>
+                  ))}
+                </div>
+              )}
+
+              {operatorSearch.estimates.some(
+                (estimate) => estimate.distanceType === 'straight_line',
+              ) && (
+                <p className="text-xs leading-5 text-slate-500">
+                  La distancia en línea recta no representa la ruta por
+                  carretera. El ETA con tráfico aparecerá cuando el servicio de
+                  rutas esté disponible; no se muestran tiempos inventados.
+                </p>
+              )}
+            </section>
+          )}
+
+          {step === 4 && (
             <section className="space-y-5">
               <div>
                 <h2 className="font-semibold text-slate-950">
@@ -523,6 +866,14 @@ function TowRequestPage() {
                   <ReviewItem
                     label="Destino"
                     value={form.destinationAddress || 'Punto fijado en el mapa'}
+                  />
+                  <ReviewItem
+                    label="Asignación"
+                    value={
+                      operatorSearch.availableOperatorsCount > 0
+                        ? 'Se asignará automáticamente al operador más cercano al confirmar.'
+                        : 'Se buscará automáticamente una unidad disponible al confirmar.'
+                    }
                   />
                   {form.vehiclePlate && (
                     <ReviewItem label="Placa" value={form.vehiclePlate} />
@@ -585,11 +936,16 @@ function TowRequestPage() {
             )}
             {step < stepLabels.length ? (
               <button
-                className="inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-blue-800 px-5 text-sm font-semibold text-white transition hover:bg-blue-900 sm:w-auto sm:min-w-40"
+                className="inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-blue-800 px-5 text-sm font-semibold text-white transition hover:bg-blue-900 disabled:cursor-wait disabled:opacity-60 sm:w-auto sm:min-w-40"
+                disabled={
+                  step === 3 && operatorSearch.status === 'loading'
+                }
                 onClick={continueToNextStep}
                 type="button"
               >
-                Continuar
+                {step === 3
+                  ? 'Continuar con el más cercano'
+                  : 'Continuar'}
                 <Icon className="ml-2 size-4" name="arrow-right" />
               </button>
             ) : (

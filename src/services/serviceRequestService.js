@@ -78,6 +78,28 @@ export async function createTowRequest({
   return data
 }
 
+export async function getNearbyOperatorEstimates(pickupLocation) {
+  const client = getClient()
+  const { data, error } = await client.functions.invoke('nearby-operators', {
+    body: {
+      latitude: pickupLocation[1],
+      longitude: pickupLocation[0],
+    },
+  })
+
+  if (error) {
+    throw new Error(`No se pudieron consultar los operadores cercanos: ${error.message}`)
+  }
+  if (
+    !data ||
+    !Array.isArray(data.estimates) ||
+    typeof data.status !== 'string'
+  ) {
+    throw new Error('La respuesta de operadores cercanos no es válida.')
+  }
+  return data
+}
+
 export async function getCustomerTowRequests(customerId) {
   const client = getClient()
   const { data, error } = await client
