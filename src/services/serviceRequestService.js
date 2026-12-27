@@ -350,9 +350,23 @@ export async function getCustomerMembershipOverview(customerId) {
   return { memberships: membershipResult.data, rates: ratesResult.data }
 }
 
-export async function getPublicPlansAndRates() {
+const publicCatalogCacheDuration = 60_000
+let publicCatalogCache = null
+let publicCatalogCacheTime = 0
+let publicCatalogRequest = null
+
+export function getPublicPlansAndRates() {
+  if (
+    publicCatalogCache &&
+    Date.now() - publicCatalogCacheTime < publicCatalogCacheDuration
+  ) {
+    return Promise.resolve(publicCatalogCache)
+  }
+  if (publicCatalogRequest) return publicCatalogRequest
+
   const client = getClient()
-  const [plansResult, ratesResult] = await Promise.all([
+  const now = new Date().toISOString()
+  publicCatalogRequest = Promise.all([
     client
       .from('membership_plans')
       .select('id, name, price, duration_days, included_tows, conditions')
@@ -362,15 +376,26 @@ export async function getPublicPlansAndRates() {
       .from('service_rates')
       .select('id, province, district, price, currency, effective_from, effective_until')
       .eq('is_active', true)
-      .lte('effective_from', new Date().toISOString())
-      .or(`effective_until.is.null,effective_until.gt.${new Date().toISOString()}`)
+      .lte('effective_from', now)
+      .or(`effective_until.is.null,effective_until.gt.${now}`)
       .order('province')
       .order('district'),
   ])
+    .then(([plansResult, ratesResult]) => {
+      throwQueryError(plansResult.error, 'No se pudieron cargar los planes')
+      throwQueryError(ratesResult.error, 'No se pudieron cargar las tarifas')
+      publicCatalogCache = {
+        plans: plansResult.data,
+        rates: ratesResult.data,
+      }
+      publicCatalogCacheTime = Date.now()
+      return publicCatalogCache
+    })
+    .finally(() => {
+      publicCatalogRequest = null
+    })
 
-  throwQueryError(plansResult.error, 'No se pudieron cargar los planes')
-  throwQueryError(ratesResult.error, 'No se pudieron cargar las tarifas')
-  return { plans: plansResult.data, rates: ratesResult.data }
+  return publicCatalogRequest
 }
 
 export async function getAdminMembershipData() {

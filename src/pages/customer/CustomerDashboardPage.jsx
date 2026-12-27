@@ -1,15 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import BrandLogo from '../../components/brand/BrandLogo.jsx'
+import { Link } from 'react-router-dom'
+import CustomerPortalHeader from '../../components/customer/CustomerPortalHeader.jsx'
 import Icon from '../../components/ui/Icon.jsx'
 import useAuth from '../../contexts/useAuth.js'
-import { signOutCustomer } from '../../services/authService.js'
 import { getCustomerProfile } from '../../services/customerService.js'
 import { getCustomerMembershipOverview } from '../../services/serviceRequestService.js'
 
 function CustomerDashboardPage() {
   const { session } = useAuth()
-  const navigate = useNavigate()
   const [profileState, setProfileState] = useState({
     error: '',
     loading: true,
@@ -23,8 +21,6 @@ function CustomerDashboardPage() {
     rates: [],
     userId: null,
   })
-  const [signOutError, setSignOutError] = useState('')
-  const [signingOut, setSigningOut] = useState(false)
   const user = session.user
   const metadataName = user.user_metadata?.full_name
   const currentProfileState =
@@ -115,57 +111,9 @@ function CustomerDashboardPage() {
     }
   }, [user.id])
 
-  async function handleSignOut() {
-    setSignOutError('')
-    setSigningOut(true)
-    try {
-      await signOutCustomer()
-      navigate('/', { replace: true })
-    } catch (error) {
-      setSignOutError(
-        error instanceof Error
-          ? error.message
-          : 'No se pudo cerrar la sesión. Inténtalo nuevamente.',
-      )
-    } finally {
-      setSigningOut(false)
-    }
-  }
-
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex min-h-[72px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-8">
-          <Link
-            aria-label="Radhames Car Services, inicio"
-            className="inline-flex"
-            to="/"
-          >
-            <BrandLogo size="sm" subtitle="Portal de clientes" />
-          </Link>
-          <div className="flex items-center gap-2 sm:gap-3">
-            {user.app_metadata?.role === 'admin' && (
-              <Link
-                className="inline-flex min-h-10 items-center rounded-lg border border-blue-200 px-3 text-xs font-semibold text-blue-800 transition hover:bg-blue-50 sm:px-4 sm:text-sm"
-                to="/admin"
-              >
-                <span className="sm:hidden">Admin</span>
-                <span className="hidden sm:inline">
-                  Panel administrativo
-                </span>
-              </Link>
-            )}
-            <button
-              className="customer-action customer-action--secondary min-h-10 px-3 text-xs sm:px-4 sm:text-sm"
-              disabled={signingOut}
-              onClick={handleSignOut}
-              type="button"
-            >
-              {signingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}
-            </button>
-          </div>
-        </div>
-      </header>
+      <CustomerPortalHeader />
 
       <main className="mx-auto max-w-7xl px-4 py-7 sm:px-8 sm:py-10">
         <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -188,16 +136,6 @@ function CustomerDashboardPage() {
             <Icon className="size-4" name="arrow-right" />
           </Link>
         </div>
-
-        {signOutError && (
-          <p
-            aria-live="polite"
-            className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
-            role="alert"
-          >
-            {signOutError}
-          </p>
-        )}
 
         <div className="grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-7">
           <aside className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4 lg:sticky lg:top-6">

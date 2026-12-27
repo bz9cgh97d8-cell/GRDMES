@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import BrandLogo from '../../components/brand/BrandLogo.jsx'
+import CustomerAccountActions from '../../components/customer/CustomerAccountActions.jsx'
 import Icon from '../../components/ui/Icon.jsx'
 import ServiceCard from '../../components/customer/ServiceCard.jsx'
+import useAuth from '../../contexts/useAuth.js'
 
 const towingService = {
   icon: 'tow',
@@ -14,6 +16,7 @@ const towingService = {
 const coverageAreas = ['Ciudad de Panamá', 'Arraiján', 'La Chorrera']
 
 function CustomerHomePage() {
+  const { loading: authLoading, session } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
   const [activeSection, setActiveSection] = useState(
     () => window.location.hash.slice(1) || 'inicio',
@@ -30,6 +33,19 @@ function CustomerHomePage() {
 
   useEffect(() => {
     const sectionIds = ['inicio', 'servicios', 'planes', 'contacto']
+    let plansPreloaded = false
+    const preloadPlans = () => {
+      if (plansPreloaded) return
+      plansPreloaded = true
+      void import('./PlansPage.jsx').catch((error) => {
+        console.error('No se pudo precargar la página de planes.', error)
+      })
+      void import('../../services/serviceRequestService.js')
+        .then(({ getPublicPlansAndRates }) => getPublicPlansAndRates())
+        .catch((error) => {
+          console.error('No se pudieron precargar los planes y tarifas.', error)
+        })
+    }
     const sections = sectionIds
       .map((sectionId) => document.getElementById(sectionId))
       .filter(Boolean)
@@ -48,9 +64,23 @@ function CustomerHomePage() {
       },
       { rootMargin: '-96px 0px -60% 0px', threshold: 0.1 },
     )
+    const plansSection = document.getElementById('planes')
+    const plansPreloadObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          preloadPlans()
+          plansPreloadObserver.disconnect()
+        }
+      },
+      { rootMargin: '600px 0px' },
+    )
 
     sections.forEach((section) => observer.observe(section))
-    return () => observer.disconnect()
+    if (plansSection) plansPreloadObserver.observe(plansSection)
+    return () => {
+      observer.disconnect()
+      plansPreloadObserver.disconnect()
+    }
   }, [])
 
   return (
@@ -115,20 +145,7 @@ function CustomerHomePage() {
               Contacto
             </a>
             <div className="mt-2 flex flex-col gap-2 md:mt-0 md:flex-row">
-              <Link
-                className="inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-semibold text-blue-800 transition hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800"
-                onClick={closeMenu}
-                to="/acceso"
-              >
-                Iniciar sesión
-              </Link>
-              <Link
-                className="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-800 px-5 text-sm font-semibold text-white transition hover:bg-blue-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800"
-                onClick={closeMenu}
-                to="/registro"
-              >
-                Crear cuenta
-              </Link>
+              <CustomerAccountActions onNavigate={closeMenu} />
             </div>
           </nav>
         </div>
@@ -341,15 +358,20 @@ function CustomerHomePage() {
                 Tus solicitudes de grúa, en un solo lugar.
               </h2>
               <p className="mt-4 text-sm leading-6 text-blue-100 sm:text-base">
-                Regístrate o inicia sesión para enviar solicitudes de grúa y
-                consultar su progreso.
+                {session || authLoading
+                  ? 'Consulta tu cuenta, solicita una grúa y revisa el progreso de tus servicios.'
+                  : 'Regístrate o inicia sesión para enviar solicitudes de grúa y consultar su progreso.'}
               </p>
             </div>
             <Link
               className="inline-flex min-h-12 w-fit items-center justify-center gap-2 rounded-lg bg-white px-5 text-sm font-semibold text-blue-950 transition hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-              to="/registro"
+              to={session || authLoading ? '/dashboard' : '/registro'}
             >
-              Crear cuenta
+              {authLoading
+                ? 'Cargando cuenta...'
+                : session
+                  ? 'Ir a mi cuenta'
+                  : 'Crear cuenta'}
               <Icon name="arrow-right" />
             </Link>
           </div>

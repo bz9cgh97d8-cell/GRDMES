@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import BrandLogo from '../../components/brand/BrandLogo.jsx'
+import CustomerPortalHeader from '../../components/customer/CustomerPortalHeader.jsx'
 import Icon from '../../components/ui/Icon.jsx'
 import MapLibreMap from '../../components/maps/MapLibreMap.jsx'
 import useAuth from '../../contexts/useAuth.js'
@@ -202,19 +202,7 @@ function CustomerRequestStatusPage() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex min-h-[72px] max-w-7xl items-center justify-between gap-4 px-5 sm:px-8">
-          <Link aria-label="Radhames Car Services, inicio" className="inline-flex" to="/">
-            <BrandLogo />
-          </Link>
-          <Link
-            className="text-sm font-semibold text-blue-800 hover:text-blue-950"
-            to="/dashboard/solicitudes"
-          >
-            Mis solicitudes
-          </Link>
-        </div>
-      </header>
+      <CustomerPortalHeader />
 
       <main className="mx-auto max-w-3xl px-5 py-8 sm:px-8 sm:py-12">
         <p className="section-eyebrow">Seguimiento</p>

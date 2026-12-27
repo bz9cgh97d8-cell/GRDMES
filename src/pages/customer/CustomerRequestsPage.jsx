@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import BrandLogo from '../../components/brand/BrandLogo.jsx'
+import CustomerPortalHeader from '../../components/customer/CustomerPortalHeader.jsx'
 import Icon from '../../components/ui/Icon.jsx'
 import useAuth from '../../contexts/useAuth.js'
 import { supabaseClient } from '../../lib/supabaseClient.js'
@@ -47,19 +47,7 @@ function CustomerRequestsPage() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex min-h-[72px] max-w-7xl items-center justify-between gap-4 px-5 sm:px-8">
-          <Link aria-label="Radhames Car Services, inicio" className="inline-flex" to="/">
-            <BrandLogo />
-          </Link>
-          <Link
-            className="text-sm font-semibold text-blue-800 hover:text-blue-950"
-            to="/dashboard"
-          >
-            Volver al dashboard
-          </Link>
-        </div>
-      </header>
+      <CustomerPortalHeader />
 
       <main className="mx-auto max-w-4xl px-5 py-8 sm:px-8 sm:py-12">
         <div className="flex flex-wrap items-end justify-between gap-4">
