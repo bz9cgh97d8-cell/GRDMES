@@ -28,6 +28,11 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+}
+
 body {
   min-width: 320px;
   min-height: 100vh;
@@ -45,21 +50,44 @@ a {
 }
 
 .nav-link {
+  position: relative;
   display: inline-flex;
   min-height: 40px;
   align-items: center;
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  padding-inline: 0.875rem;
   color: #475569;
   font-size: 0.875rem;
   font-weight: 500;
-  transition: color 150ms ease;
+  transition:
+    transform 180ms ease,
+    color 180ms ease,
+    background-color 220ms ease,
+    border-color 220ms ease,
+    box-shadow 220ms ease;
 }
 
 .nav-link:hover {
+  transform: translateY(-1px);
+  background: #fff1f2;
   color: var(--brand-primary);
 }
 
+.nav-link:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.nav-link-active,
+.nav-link-active:hover {
+  border-color: #ffe1e5;
+  background: linear-gradient(135deg, #fff1f2, #fff);
+  color: var(--brand-primary);
+  font-weight: 700;
+  box-shadow: 0 3px 10px rgb(152 27 43 / 9%);
+}
+
 .nav-link:focus-visible {
-  border-radius: 0.25rem;
   outline: 2px solid var(--brand-primary);
   outline-offset: 3px;
 }
@@ -275,6 +303,10 @@ a {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
   .auth-flip-card {
     transition-duration: 1ms;
   }

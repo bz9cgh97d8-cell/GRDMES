@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import BrandLogo from '../../components/brand/BrandLogo.jsx'
 import Icon from '../../components/ui/Icon.jsx'
@@ -15,10 +15,43 @@ const coverageAreas = ['Ciudad de Panamá', 'Arraiján', 'La Chorrera']
 
 function CustomerHomePage() {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [activeSection, setActiveSection] = useState(
+    () => window.location.hash.slice(1) || 'inicio',
+  )
 
   function closeMenu() {
     setMenuOpen(false)
   }
+
+  function selectSection(section) {
+    setActiveSection(section)
+    closeMenu()
+  }
+
+  useEffect(() => {
+    const sectionIds = ['inicio', 'servicios', 'planes', 'contacto']
+    const sections = sectionIds
+      .map((sectionId) => document.getElementById(sectionId))
+      .filter(Boolean)
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visibleSections = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort(
+            (first, second) =>
+              second.intersectionRatio - first.intersectionRatio,
+          )
+
+        if (visibleSections[0]) {
+          setActiveSection(visibleSections[0].target.id)
+        }
+      },
+      { rootMargin: '-96px 0px -60% 0px', threshold: 0.1 },
+    )
+
+    sections.forEach((section) => observer.observe(section))
+    return () => observer.disconnect()
+  }, [])
 
   return (
     <div className="min-h-screen bg-white text-slate-900">
@@ -49,16 +82,36 @@ function CustomerHomePage() {
             className={`${menuOpen ? 'absolute inset-x-0 top-[75px] flex border-b border-slate-200 bg-white px-5 pb-5 shadow-lg md:static md:flex md:border-0 md:p-0 md:shadow-none' : 'hidden md:flex'} flex-col gap-2 md:flex-row md:items-center md:gap-8`}
             id="customer-navigation"
           >
-            <a className="nav-link" href="#inicio" onClick={closeMenu}>
+            <a
+              aria-current={activeSection === 'inicio' ? 'location' : undefined}
+              className={`nav-link ${activeSection === 'inicio' ? 'nav-link-active' : ''}`}
+              href="#inicio"
+              onClick={() => selectSection('inicio')}
+            >
               Inicio
             </a>
-            <a className="nav-link" href="#servicios" onClick={closeMenu}>
+            <a
+              aria-current={activeSection === 'servicios' ? 'location' : undefined}
+              className={`nav-link ${activeSection === 'servicios' ? 'nav-link-active' : ''}`}
+              href="#servicios"
+              onClick={() => selectSection('servicios')}
+            >
               Grúa
             </a>
-            <a className="nav-link" href="#planes" onClick={closeMenu}>
+            <a
+              aria-current={activeSection === 'planes' ? 'location' : undefined}
+              className={`nav-link ${activeSection === 'planes' ? 'nav-link-active' : ''}`}
+              href="#planes"
+              onClick={() => selectSection('planes')}
+            >
               Planes
             </a>
-            <a className="nav-link" href="#contacto" onClick={closeMenu}>
+            <a
+              aria-current={activeSection === 'contacto' ? 'location' : undefined}
+              className={`nav-link ${activeSection === 'contacto' ? 'nav-link-active' : ''}`}
+              href="#contacto"
+              onClick={() => selectSection('contacto')}
+            >
               Contacto
             </a>
             <div className="mt-2 flex flex-col gap-2 md:mt-0 md:flex-row">

@@ -5,7 +5,35 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/admin",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin/(.*)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/dashboard",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/dashboard/(.*)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/operador",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/planes",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/acceso",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/registro",
       "destination": "/index.html"
     }
   ]
