@@ -186,7 +186,7 @@ export async function getAdminRequestLookups(customerIds) {
       : Promise.resolve({ data: [], error: null }),
     client
       .from('operators')
-      .select('id, user_id, full_name, phone, availability, province, district, last_seen_at')
+      .select('id, user_id, full_name, phone, availability, province, district, last_seen_at, current_latitude, current_longitude, operator_vehicles(vehicle_type)')
       .order('full_name')
       .limit(200),
   ])

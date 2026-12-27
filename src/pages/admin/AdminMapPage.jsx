@@ -216,8 +216,8 @@ function AdminMapPage() {
             Mapa en tiempo real
           </h1>
           <p className="mt-2 text-sm text-slate-600">
-            En vivo cuando el GPS está reciente; las últimas posiciones se
-            conservan como referencia.
+            La vigencia GPS refleja la última comunicación, no el movimiento
+            del vehículo. El estado operativo se muestra por separado.
           </p>
         </div>
         <span className="inline-flex w-fit items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600">
@@ -359,15 +359,26 @@ function AdminMapPage() {
                 <p className="text-slate-600">{selectedOperator.phone}</p>
                 <p className="text-slate-600">{selectedOperator.email}</p>
                 <p className="text-slate-600">
-                  {isOperatorLocationFresh(selectedOperator, currentTime)
-                    ? selectedOperator.availability === 'available'
-                      ? 'Disponible'
-                      : 'En asistencia'
-                    : 'GPS desactualizado · última posición conocida'}
+                  Estado operativo:{' '}
+                  {selectedOperator.availability === 'available'
+                    ? 'Disponible'
+                    : 'En asistencia'}
                   {' · '}
                   {[selectedOperator.district, selectedOperator.province]
                     .filter(Boolean)
                     .join(', ')}
+                </p>
+                <p
+                  className={
+                    isOperatorLocationFresh(selectedOperator, currentTime)
+                      ? 'text-emerald-700'
+                      : 'text-amber-700'
+                  }
+                >
+                  Comunicación GPS:{' '}
+                  {isOperatorLocationFresh(selectedOperator, currentTime)
+                    ? 'actualizada recientemente'
+                    : 'sin actualización reciente'}
                 </p>
                 <p className="text-xs text-slate-500">
                   {selectedOperator.last_seen_at

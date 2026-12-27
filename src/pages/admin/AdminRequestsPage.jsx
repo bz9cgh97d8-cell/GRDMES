@@ -38,6 +38,24 @@ const statusStyles = {
 }
 
 const closedStatuses = new Set(['completed', 'finalized', 'cancelled'])
+const manuallyAssignableStatuses = new Set(['received', 'pending_assignment'])
+const operatorGpsMaxAgeMs = 2 * 60 * 1000
+
+function isOperatorDispatchEligible(operator, now) {
+  const lastSeenAt = new Date(operator.last_seen_at || '').getTime()
+  const gpsAge = now - lastSeenAt
+  return (
+    operator.availability === 'available' &&
+    Number.isFinite(lastSeenAt) &&
+    gpsAge >= 0 &&
+    gpsAge < operatorGpsMaxAgeMs &&
+    Number.isFinite(operator.current_latitude) &&
+    Number.isFinite(operator.current_longitude) &&
+    operator.operator_vehicles?.some(
+      (vehicle) => vehicle.vehicle_type === 'tow_truck',
+    )
+  )
+}
 
 const statusOptions = [
   'received',
@@ -60,6 +78,8 @@ function AdminRequestsPage() {
   const [requests, setRequests] = useState([])
   const [profiles, setProfiles] = useState([])
   const [operators, setOperators] = useState([])
+  const [selectedOperatorIds, setSelectedOperatorIds] = useState({})
+  const [currentTime, setCurrentTime] = useState(() => Date.now())
   const [filter, setFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -67,6 +87,14 @@ function AdminRequestsPage() {
   const [busyRequestId, setBusyRequestId] = useState('')
   const [cancellationReasons, setCancellationReasons] = useState({})
   const latestRequest = useRef(0)
+
+  useEffect(() => {
+    const interval = window.setInterval(
+      () => setCurrentTime(Date.now()),
+      15000,
+    )
+    return () => window.clearInterval(interval)
+  }, [])
 
   const loadRequests = useCallback(async () => {
     const nextRequests = await getAdminTowRequests()
@@ -179,6 +207,13 @@ function AdminRequestsPage() {
     () => new Map(operators.map((operator) => [operator.id, operator])),
     [operators],
   )
+  const assignableOperators = useMemo(
+    () =>
+      operators.filter((operator) =>
+        isOperatorDispatchEligible(operator, currentTime),
+      ),
+    [currentTime, operators],
+  )
 
   async function runUpdate(request, updates) {
     setBusyRequestId(request.id)
@@ -187,7 +222,19 @@ function AdminRequestsPage() {
 
     try {
       await updateTowRequest({ requestId: request.id, ...updates })
-      setNotice(`La solicitud ${request.request_number} se actualizó.`)
+      if (updates.operatorId) {
+        const operatorName =
+          operatorById.get(updates.operatorId)?.full_name || 'el operador'
+        setSelectedOperatorIds((current) => ({
+          ...current,
+          [request.id]: '',
+        }))
+        setNotice(
+          `La solicitud ${request.request_number} se asignó a ${operatorName}.`,
+        )
+      } else {
+        setNotice(`La solicitud ${request.request_number} se actualizó.`)
+      }
       await refreshRequests()
     } catch (updateError) {
       setError(
@@ -266,6 +313,10 @@ function AdminRequestsPage() {
           {visibleRequests.map((request) => {
             const customer = profileById.get(request.customer_id)
             const assignedOperator = operatorById.get(request.assigned_operator_id)
+            const canManuallyAssign =
+              canDispatch &&
+              !request.assigned_operator_id &&
+              manuallyAssignableStatuses.has(request.status)
             const acceptingOperator =
               operators.find((operator) => operator.user_id === request.accepted_by) ||
               assignedOperator
@@ -361,6 +412,61 @@ function AdminRequestsPage() {
 
                   {canDispatch ? (
                     <div className="grid w-full gap-3 rounded-xl bg-slate-50 p-4 lg:max-w-sm">
+                      {canManuallyAssign && (
+                        <div className="grid gap-2 rounded-lg border border-blue-100 bg-white p-3">
+                          <label className="block text-xs font-semibold text-slate-700">
+                            Asignación manual
+                            <select
+                              className="auth-input"
+                              disabled={
+                                busyRequestId === request.id ||
+                                assignableOperators.length === 0
+                              }
+                              onChange={(event) =>
+                                setSelectedOperatorIds((current) => ({
+                                  ...current,
+                                  [request.id]: event.target.value,
+                                }))
+                              }
+                              value={selectedOperatorIds[request.id] ?? ''}
+                            >
+                              <option value="">Selecciona un operador disponible</option>
+                              {assignableOperators.map((operator) => (
+                                <option key={operator.id} value={operator.id}>
+                                  {operator.full_name} · {operator.phone} · GPS{' '}
+                                  {new Date(operator.last_seen_at).toLocaleTimeString('es-PA')}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <p className="text-xs leading-5 text-slate-500">
+                            Solo aparecen operadores disponibles, con grúa y
+                            ubicación GPS de los últimos dos minutos.
+                            {assignableOperators.length === 0 &&
+                              ' No hay operadores elegibles en este momento.'}
+                          </p>
+                          <button
+                            className="min-h-10 rounded-lg bg-blue-800 px-4 text-xs font-semibold text-white hover:bg-blue-900 disabled:cursor-not-allowed disabled:opacity-50"
+                            disabled={
+                              busyRequestId === request.id ||
+                              !assignableOperators.some(
+                                (operator) =>
+                                  operator.id === selectedOperatorIds[request.id],
+                              )
+                            }
+                            onClick={() =>
+                              void runUpdate(request, {
+                                operatorId: selectedOperatorIds[request.id],
+                              })
+                            }
+                            type="button"
+                          >
+                            {busyRequestId === request.id
+                              ? 'Asignando...'
+                              : 'Asignar operador'}
+                          </button>
+                        </div>
+                      )}
                       {!closedStatuses.has(request.status) && (
                         <label className="block text-xs font-semibold text-slate-700">
                           Motivo de cancelación
