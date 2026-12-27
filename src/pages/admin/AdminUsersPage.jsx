@@ -25,9 +25,11 @@ function AdminUsersPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  const loadUsers = useCallback(async () => {
+  const loadUsers = useCallback(() => getAdminUsers(), [])
+
+  const refreshUsers = useCallback(async () => {
     try {
-      setUsers(await getAdminUsers())
+      setUsers(await loadUsers())
       setError('')
     } catch (loadError) {
       setError(
@@ -38,10 +40,32 @@ function AdminUsersPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [loadUsers])
 
   useEffect(() => {
+    let active = true
     loadUsers()
+      .then((nextUsers) => {
+        if (!active) return
+        setUsers(nextUsers)
+        setError('')
+      })
+      .catch((loadError) => {
+        if (active) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : 'No se pudieron cargar los usuarios administrativos.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
   }, [loadUsers])
 
   function editUser(user) {
@@ -60,7 +84,7 @@ function AdminUsersPage() {
       setNotice(
         'Rol guardado. El usuario debe cerrar sesión y volver a entrar para recibir los permisos actualizados.',
       )
-      await loadUsers()
+      await refreshUsers()
     } catch (saveError) {
       setError(
         saveError instanceof Error

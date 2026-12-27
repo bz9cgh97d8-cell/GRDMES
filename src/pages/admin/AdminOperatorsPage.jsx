@@ -22,6 +22,7 @@ const emptyOperator = {
 
 function AdminOperatorsPage() {
   const [operators, setOperators] = useState([])
+  const [currentTime, setCurrentTime] = useState(() => Date.now())
   const [form, setForm] = useState(emptyOperator)
   const [editingId, setEditingId] = useState('')
   const [loading, setLoading] = useState(true)
@@ -29,9 +30,11 @@ function AdminOperatorsPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  const loadOperators = useCallback(async () => {
+  const loadOperators = useCallback(() => getAdminOperators(), [])
+
+  const refreshOperators = useCallback(async () => {
     try {
-      setOperators(await getAdminOperators())
+      setOperators(await loadOperators())
       setError('')
     } catch (loadError) {
       setError(
@@ -42,11 +45,54 @@ function AdminOperatorsPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [loadOperators])
 
   useEffect(() => {
+    let active = true
     loadOperators()
+      .then((nextOperators) => {
+        if (!active) return
+        setOperators(nextOperators)
+        setError('')
+      })
+      .catch((loadError) => {
+        if (active) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : 'No se pudieron cargar los operadores.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
   }, [loadOperators])
+
+  useEffect(() => {
+    const nextStaleAt = operators.reduce((soonest, operator) => {
+      if (!operator.last_seen_at) return soonest
+      const staleAt =
+        new Date(operator.last_seen_at).getTime() + 2 * 60 * 1000 + 1
+      return Number.isFinite(staleAt) &&
+        staleAt > currentTime &&
+        (soonest === null || staleAt < soonest)
+        ? staleAt
+        : soonest
+    }, null)
+
+    if (nextStaleAt === null) return undefined
+
+    const timer = window.setTimeout(
+      () => setCurrentTime(Date.now()),
+      Math.max(0, nextStaleAt - Date.now()),
+    )
+    return () => window.clearTimeout(timer)
+  }, [currentTime, operators])
 
   function editOperator(operator) {
     const vehicle = operator.operator_vehicles?.[0]
@@ -81,7 +127,7 @@ function AdminOperatorsPage() {
       setForm(emptyOperator)
       setEditingId('')
       setNotice('Los datos del operador se guardaron.')
-      await loadOperators()
+      await refreshOperators()
     } catch (saveError) {
       setError(
         saveError instanceof Error
@@ -201,7 +247,7 @@ function AdminOperatorsPage() {
               {operators.map((operator) => {
                 const stale =
                   !operator.last_seen_at ||
-                  Date.now() - new Date(operator.last_seen_at).getTime() >
+                  currentTime - new Date(operator.last_seen_at).getTime() >
                     2 * 60 * 1000
                 return (
                   <article

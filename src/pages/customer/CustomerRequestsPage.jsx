@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import CustomerPortalHeader from '../../components/customer/CustomerPortalHeader.jsx'
 import Icon from '../../components/ui/Icon.jsx'
@@ -16,34 +16,83 @@ function CustomerRequestsPage() {
   const [requests, setRequests] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const latestRequest = useRef(0)
 
-  const loadRequests = useCallback(async () => {
-    try {
-      setRequests(await getCustomerTowRequests(customerId))
+  const loadRequests = useCallback(
+    () => getCustomerTowRequests(customerId),
+    [customerId],
+  )
+
+  const refreshRequests = useCallback(
+    async (isActive = () => true) => {
+      const requestId = ++latestRequest.current
+      try {
+        const nextRequests = await loadRequests()
+        if (!isActive() || requestId !== latestRequest.current) return
+        setRequests(nextRequests)
+        setError('')
+      } catch (loadError) {
+        if (isActive() && requestId === latestRequest.current) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : 'No se pudieron cargar tus solicitudes.',
+          )
+        }
+      } finally {
+        if (isActive() && requestId === latestRequest.current) {
+          setLoading(false)
+        }
+      }
+    },
+    [loadRequests],
+  )
+
+  useEffect(() => {
+    let active = true
+    const applyRequests = (requestId, nextRequests) => {
+      if (!active || requestId !== latestRequest.current) return
+      setRequests(nextRequests)
       setError('')
-    } catch (loadError) {
+    }
+    const applyLoadError = (requestId, loadError) => {
+      if (!active || requestId !== latestRequest.current) return
       setError(
         loadError instanceof Error
           ? loadError.message
           : 'No se pudieron cargar tus solicitudes.',
       )
-    } finally {
-      setLoading(false)
     }
-  }, [customerId])
+    const finishLoad = (requestId) => {
+      if (active && requestId === latestRequest.current) {
+        setLoading(false)
+      }
+    }
+    const initialRequestId = ++latestRequest.current
+    getCustomerTowRequests(customerId)
+      .then((nextRequests) => applyRequests(initialRequestId, nextRequests))
+      .catch((loadError) => applyLoadError(initialRequestId, loadError))
+      .finally(() => finishLoad(initialRequestId))
 
-  useEffect(() => {
-    loadRequests()
+    const refreshIfActive = () => {
+      const requestId = ++latestRequest.current
+      getCustomerTowRequests(customerId)
+        .then((nextRequests) => applyRequests(requestId, nextRequests))
+        .catch((loadError) => applyLoadError(requestId, loadError))
+        .finally(() => finishLoad(requestId))
+    }
     const channel = supabaseClient
-      ? subscribeToCustomerTowRequests(customerId, loadRequests)
+      ? subscribeToCustomerTowRequests(customerId, refreshIfActive)
       : null
-    const interval = window.setInterval(loadRequests, 30000)
+    const interval = window.setInterval(refreshIfActive, 30000)
 
     return () => {
+      active = false
+      latestRequest.current += 1
       window.clearInterval(interval)
       if (channel) supabaseClient?.removeChannel(channel)
     }
-  }, [customerId, loadRequests])
+  }, [customerId])
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -124,7 +173,7 @@ function CustomerRequestsPage() {
 
         <button
           className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-          onClick={loadRequests}
+          onClick={() => refreshRequests()}
           type="button"
         >
           <Icon className="size-4" name="refresh" />

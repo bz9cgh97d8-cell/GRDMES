@@ -1,7 +1,7 @@
 const openFreeMapProvider = Object.freeze({
   id: 'openfreemap',
   label: 'OpenFreeMap',
-  styleUrl: 'https://tiles.openfreemap.org/styles/positron',
+  styleUrl: `${import.meta.env.BASE_URL}map-styles/positron-openfreemap-2026-12-27.json`,
 })
 
 export default openFreeMapProvider

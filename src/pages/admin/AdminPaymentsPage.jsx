@@ -12,23 +12,32 @@ function AdminPaymentsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  const loadPayments = useCallback(async () => {
-    try {
-      setPayments(await getAdminPayments())
-      setError('')
-    } catch (loadError) {
-      setError(
-        loadError instanceof Error
-          ? loadError.message
-          : 'No se pudieron cargar las transacciones.',
-      )
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  const loadPayments = useCallback(() => getAdminPayments(), [])
 
   useEffect(() => {
+    let active = true
     loadPayments()
+      .then((nextPayments) => {
+        if (!active) return
+        setPayments(nextPayments)
+        setError('')
+      })
+      .catch((loadError) => {
+        if (active) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : 'No se pudieron cargar las transacciones.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
   }, [loadPayments])
 
   return (

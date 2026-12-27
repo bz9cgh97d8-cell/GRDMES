@@ -22,23 +22,32 @@ function AdminReportsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  const loadReport = useCallback(async () => {
-    try {
-      setReport(await getAdminReportsData(days))
-      setError('')
-    } catch (loadError) {
-      setError(
-        loadError instanceof Error
-          ? loadError.message
-          : 'No se pudo generar el reporte.',
-      )
-    } finally {
-      setLoading(false)
-    }
-  }, [days])
+  const loadReport = useCallback(() => getAdminReportsData(days), [days])
 
   useEffect(() => {
+    let active = true
     loadReport()
+      .then((nextReport) => {
+        if (!active) return
+        setReport(nextReport)
+        setError('')
+      })
+      .catch((loadError) => {
+        if (active) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : 'No se pudo generar el reporte.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
   }, [loadReport])
 
   const maximumCount = Math.max(

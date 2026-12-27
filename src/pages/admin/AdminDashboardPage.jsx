@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Icon from '../../components/ui/Icon.jsx'
 import useAuth from '../../contexts/useAuth.js'
@@ -43,30 +43,104 @@ function AdminDashboardPage() {
   const [dashboard, setDashboard] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const latestDashboardRequest = useRef(0)
 
-  const loadDashboard = useCallback(async () => {
-    try {
-      setDashboard(await getAdminDashboardData(includeIncome))
-      setError('')
-    } catch (loadError) {
-      setError(
-        loadError instanceof Error
-          ? loadError.message
-          : 'No se pudieron cargar las métricas administrativas.',
-      )
-    } finally {
-      setLoading(false)
-    }
-  }, [includeIncome])
+  const loadDashboard = useCallback(
+    () => getAdminDashboardData(includeIncome),
+    [includeIncome],
+  )
+
+  const refreshDashboard = useCallback(
+    async (isActive = () => true) => {
+      const requestId = ++latestDashboardRequest.current
+      try {
+        const nextDashboard = await loadDashboard()
+        if (!isActive() || requestId !== latestDashboardRequest.current) return
+        setDashboard(nextDashboard)
+        setError('')
+      } catch (loadError) {
+        if (isActive() && requestId === latestDashboardRequest.current) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : 'No se pudieron cargar las métricas administrativas.',
+          )
+        }
+      } finally {
+        if (isActive() && requestId === latestDashboardRequest.current) {
+          setLoading(false)
+        }
+      }
+    },
+    [loadDashboard],
+  )
 
   useEffect(() => {
+    let active = true
+    const requestId = ++latestDashboardRequest.current
     loadDashboard()
-    const requestChannel = subscribeToAdminTowRequests(loadDashboard)
+      .then((nextDashboard) => {
+        if (!active || requestId !== latestDashboardRequest.current) return
+        setDashboard(nextDashboard)
+        setError('')
+      })
+      .catch((loadError) => {
+        if (active && requestId === latestDashboardRequest.current) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : 'No se pudieron cargar las métricas administrativas.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active && requestId === latestDashboardRequest.current) {
+          setLoading(false)
+        }
+      })
+
+    const refreshIfActive = () => {
+      const refreshRequestId = ++latestDashboardRequest.current
+      loadDashboard()
+        .then((nextDashboard) => {
+          if (
+            !active ||
+            refreshRequestId !== latestDashboardRequest.current
+          ) {
+            return
+          }
+          setDashboard(nextDashboard)
+          setError('')
+        })
+        .catch((loadError) => {
+          if (
+            active &&
+            refreshRequestId === latestDashboardRequest.current
+          ) {
+            setError(
+              loadError instanceof Error
+                ? loadError.message
+                : 'No se pudieron cargar las métricas administrativas.',
+            )
+          }
+        })
+        .finally(() => {
+          if (
+            active &&
+            refreshRequestId === latestDashboardRequest.current
+          ) {
+            setLoading(false)
+          }
+        })
+    }
+    const requestChannel = subscribeToAdminTowRequests(refreshIfActive)
     const operatorChannel =
-      subscribeToAdminOperatorLocations(loadDashboard)
-    const interval = window.setInterval(loadDashboard, 30000)
+      subscribeToAdminOperatorLocations(refreshIfActive)
+    const interval = window.setInterval(refreshIfActive, 30000)
 
     return () => {
+      active = false
+      latestDashboardRequest.current += 1
       window.clearInterval(interval)
       supabaseClient?.removeChannel(requestChannel)
       supabaseClient?.removeChannel(operatorChannel)
@@ -87,7 +161,7 @@ function AdminDashboardPage() {
         </div>
         <button
           className="w-fit rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-          onClick={loadDashboard}
+          onClick={() => refreshDashboard()}
           type="button"
         >
           {loading ? 'Actualizando...' : 'Actualizar datos'}

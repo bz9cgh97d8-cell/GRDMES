@@ -22,9 +22,11 @@ function AdminRatesPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  const loadRates = useCallback(async () => {
+  const loadRates = useCallback(() => getAdminRatesAndPayments(), [])
+
+  const refreshRates = useCallback(async () => {
     try {
-      const data = await getAdminRatesAndPayments()
+      const data = await loadRates()
       setRates(data.rates)
       setError('')
     } catch (loadError) {
@@ -36,10 +38,32 @@ function AdminRatesPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [loadRates])
 
   useEffect(() => {
+    let active = true
     loadRates()
+      .then((data) => {
+        if (!active) return
+        setRates(data.rates)
+        setError('')
+      })
+      .catch((loadError) => {
+        if (active) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : 'No se pudieron cargar las tarifas.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
   }, [loadRates])
 
   function editRate(rate) {
@@ -74,7 +98,7 @@ function AdminRatesPage() {
       setForm(emptyRate)
       setEditingId('')
       setNotice('La tarifa se guardó.')
-      await loadRates()
+      await refreshRates()
     } catch (saveError) {
       setError(
         saveError instanceof Error

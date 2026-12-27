@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../../components/ui/Icon.jsx'
 import LocationAddress from '../../components/maps/LocationAddress.jsx'
 import useAuth from '../../contexts/useAuth.js'
@@ -66,33 +66,99 @@ function AdminRequestsPage() {
   const [notice, setNotice] = useState('')
   const [busyRequestId, setBusyRequestId] = useState('')
   const [cancellationReasons, setCancellationReasons] = useState({})
+  const latestRequest = useRef(0)
 
   const loadRequests = useCallback(async () => {
-    try {
-      const nextRequests = await getAdminTowRequests()
-      const lookups = await getAdminRequestLookups([
-        ...new Set(nextRequests.map((request) => request.customer_id)),
-      ])
-      setRequests(nextRequests)
-      setProfiles(lookups.profiles)
-      setOperators(lookups.operators)
-      setError('')
-    } catch (loadError) {
-      setError(
-        loadError instanceof Error
-          ? loadError.message
-          : 'No se pudieron cargar las solicitudes.',
-      )
-    } finally {
-      setLoading(false)
-    }
+    const nextRequests = await getAdminTowRequests()
+    const lookups = await getAdminRequestLookups([
+      ...new Set(nextRequests.map((request) => request.customer_id)),
+    ])
+    return { nextRequests, lookups }
   }, [])
 
+  const refreshRequests = useCallback(
+    async (isActive = () => true) => {
+      const requestSequence = ++latestRequest.current
+      try {
+        const { nextRequests, lookups } = await loadRequests()
+        if (!isActive() || requestSequence !== latestRequest.current) return
+        setRequests(nextRequests)
+        setProfiles(lookups.profiles)
+        setOperators(lookups.operators)
+        setError('')
+      } catch (loadError) {
+        if (isActive() && requestSequence === latestRequest.current) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : 'No se pudieron cargar las solicitudes.',
+          )
+        }
+      } finally {
+        if (isActive() && requestSequence === latestRequest.current) {
+          setLoading(false)
+        }
+      }
+    },
+    [loadRequests],
+  )
+
   useEffect(() => {
+    let active = true
+    const initialRequestSequence = ++latestRequest.current
     loadRequests()
-    const channel = subscribeToAdminTowRequests(loadRequests)
-    const interval = window.setInterval(loadRequests, 30000)
+      .then(({ nextRequests, lookups }) => {
+        if (!active || initialRequestSequence !== latestRequest.current) return
+        setRequests(nextRequests)
+        setProfiles(lookups.profiles)
+        setOperators(lookups.operators)
+        setError('')
+      })
+      .catch((loadError) => {
+        if (active && initialRequestSequence === latestRequest.current) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : 'No se pudieron cargar las solicitudes.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active && initialRequestSequence === latestRequest.current) {
+          setLoading(false)
+        }
+      })
+
+    const refreshIfActive = () => {
+      const requestSequence = ++latestRequest.current
+      loadRequests()
+        .then(({ nextRequests, lookups }) => {
+          if (!active || requestSequence !== latestRequest.current) return
+          setRequests(nextRequests)
+          setProfiles(lookups.profiles)
+          setOperators(lookups.operators)
+          setError('')
+        })
+        .catch((loadError) => {
+          if (active && requestSequence === latestRequest.current) {
+            setError(
+              loadError instanceof Error
+                ? loadError.message
+                : 'No se pudieron cargar las solicitudes.',
+            )
+          }
+        })
+        .finally(() => {
+          if (active && requestSequence === latestRequest.current) {
+            setLoading(false)
+          }
+        })
+    }
+    const channel = subscribeToAdminTowRequests(refreshIfActive)
+    const interval = window.setInterval(refreshIfActive, 30000)
     return () => {
+      active = false
+      latestRequest.current += 1
       window.clearInterval(interval)
       channel.unsubscribe()
     }
@@ -122,7 +188,7 @@ function AdminRequestsPage() {
     try {
       await updateTowRequest({ requestId: request.id, ...updates })
       setNotice(`La solicitud ${request.request_number} se actualizó.`)
-      await loadRequests()
+      await refreshRequests()
     } catch (updateError) {
       setError(
         updateError instanceof Error
@@ -157,7 +223,7 @@ function AdminRequestsPage() {
         </div>
         <button
           className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-          onClick={loadRequests}
+          onClick={() => refreshRequests()}
           type="button"
         >
           <Icon className="size-4" name="refresh" />

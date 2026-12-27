@@ -23,9 +23,11 @@ function AdminMembershipsPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(() => getAdminMembershipData(), [])
+
+  const refreshData = useCallback(async () => {
     try {
-      setData(await getAdminMembershipData())
+      setData(await loadData())
       setError('')
     } catch (loadError) {
       setError(
@@ -36,10 +38,32 @@ function AdminMembershipsPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [loadData])
 
   useEffect(() => {
+    let active = true
     loadData()
+      .then((nextData) => {
+        if (!active) return
+        setData(nextData)
+        setError('')
+      })
+      .catch((loadError) => {
+        if (active) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : 'No se pudieron cargar las membresías.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
   }, [loadData])
 
   function editPlan(plan) {
@@ -70,7 +94,7 @@ function AdminMembershipsPage() {
       setForm(emptyPlan)
       setEditingId('')
       setNotice('El plan se guardó. No se creó ningún pago ni membresía.')
-      await loadData()
+      await refreshData()
     } catch (saveError) {
       setError(
         saveError instanceof Error

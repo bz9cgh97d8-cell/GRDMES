@@ -67,21 +67,32 @@ function TowRequestPage() {
     vehiclePlate: '',
   })
 
-  const loadMemberships = useCallback(async () => {
-    try {
-      setMemberships(await getCustomerMemberships(customerId))
-      setMembershipError('')
-    } catch (error) {
-      setMembershipError(
-        error instanceof Error
-          ? error.message
-          : 'No se pudieron cargar tus membresías.',
-      )
-    }
-  }, [customerId])
+  const loadMemberships = useCallback(
+    () => getCustomerMemberships(customerId),
+    [customerId],
+  )
 
   useEffect(() => {
+    let active = true
     loadMemberships()
+      .then((nextMemberships) => {
+        if (!active) return
+        setMemberships(nextMemberships)
+        setMembershipError('')
+      })
+      .catch((error) => {
+        if (active) {
+          setMembershipError(
+            error instanceof Error
+              ? error.message
+              : 'No se pudieron cargar tus membresías.',
+          )
+        }
+      })
+
+    return () => {
+      active = false
+    }
   }, [loadMemberships])
 
   const resolveAddress = useCallback(

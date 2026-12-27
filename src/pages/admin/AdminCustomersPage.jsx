@@ -6,23 +6,32 @@ function AdminCustomersPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  const loadCustomers = useCallback(async () => {
-    try {
-      setCustomers(await getAdminCustomers())
-      setError('')
-    } catch (loadError) {
-      setError(
-        loadError instanceof Error
-          ? loadError.message
-          : 'No se pudieron cargar los clientes.',
-      )
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  const loadCustomers = useCallback(() => getAdminCustomers(), [])
 
   useEffect(() => {
+    let active = true
     loadCustomers()
+      .then((nextCustomers) => {
+        if (!active) return
+        setCustomers(nextCustomers)
+        setError('')
+      })
+      .catch((loadError) => {
+        if (active) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : 'No se pudieron cargar los clientes.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
   }, [loadCustomers])
 
   return (

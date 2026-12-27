@@ -8,6 +8,7 @@ import { getCustomerMembershipOverview } from '../../services/serviceRequestServ
 
 function CustomerDashboardPage() {
   const { session } = useAuth()
+  const [currentTime, setCurrentTime] = useState(() => Date.now())
   const [profileState, setProfileState] = useState({
     error: '',
     loading: true,
@@ -33,10 +34,19 @@ function CustomerDashboardPage() {
   const rates = currentMembershipState?.rates ?? []
   const membershipLoading = currentMembershipState?.loading ?? true
   const membershipError = currentMembershipState?.error ?? ''
+  const nextMembershipExpiry = memberships.reduce((soonest, membership) => {
+    if (membership.status !== 'active') return soonest
+    const expiresAt = new Date(membership.expires_at).getTime()
+    return Number.isFinite(expiresAt) &&
+      expiresAt > currentTime &&
+      (soonest === null || expiresAt < soonest)
+      ? expiresAt
+      : soonest
+  }, null)
   const activeMembership = memberships.find(
     (membership) =>
       membership.status === 'active' &&
-      new Date(membership.expires_at).getTime() > Date.now(),
+      new Date(membership.expires_at).getTime() > currentTime,
   )
   const displayName =
     [profile?.full_name, metadataName].find(
@@ -110,6 +120,16 @@ function CustomerDashboardPage() {
       active = false
     }
   }, [user.id])
+
+  useEffect(() => {
+    if (nextMembershipExpiry === null) return undefined
+
+    const timer = window.setTimeout(
+      () => setCurrentTime(Date.now()),
+      Math.max(0, nextMembershipExpiry - Date.now()),
+    )
+    return () => window.clearTimeout(timer)
+  }, [currentTime, nextMembershipExpiry])
 
   return (
     <div className="min-h-screen bg-slate-50">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import LocationAddress from '../../components/maps/LocationAddress.jsx'
 import MapLibreMap from '../../components/maps/MapLibreMap.jsx'
 import Icon from '../../components/ui/Icon.jsx'
@@ -36,38 +36,64 @@ function AdminMapPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [currentTime, setCurrentTime] = useState(() => Date.now())
+  const latestMapRequest = useRef(0)
 
-  const loadMapData = useCallback(async () => {
-    try {
-      const [nextOperators, nextRequests] = await Promise.all([
+  const loadMapData = useCallback(
+    () =>
+      Promise.all([
         getAdminOperators(),
         getAdminTowRequests({ includeAcceptance: false }),
-      ])
+      ]),
+    [],
+  )
+
+  useEffect(() => {
+    let active = true
+    const applyMapData = (requestId, [nextOperators, nextRequests]) => {
+      if (!active || requestId !== latestMapRequest.current) return
       setOperators(nextOperators)
       setRequests(nextRequests)
       setError('')
-    } catch (loadError) {
+    }
+    const applyLoadError = (requestId, loadError) => {
+      if (!active || requestId !== latestMapRequest.current) return
       setError(
         loadError instanceof Error
           ? loadError.message
           : 'No se pudieron cargar las posiciones GPS.',
       )
-    } finally {
-      setLoading(false)
     }
-  }, [])
+    const finishLoad = (requestId) => {
+      if (active && requestId === latestMapRequest.current) {
+        setLoading(false)
+      }
+    }
+    const refreshMapData = () => {
+      const requestId = ++latestMapRequest.current
+      loadMapData()
+        .then((data) => applyMapData(requestId, data))
+        .catch((loadError) => applyLoadError(requestId, loadError))
+        .finally(() => finishLoad(requestId))
+    }
 
-  useEffect(() => {
+    const initialRequestId = ++latestMapRequest.current
     loadMapData()
-    const operatorChannel = subscribeToAdminOperatorLocations(loadMapData)
-    const requestChannel = subscribeToAdminTowRequests(loadMapData)
-    const refreshInterval = window.setInterval(loadMapData, 30000)
+      .then((data) => applyMapData(initialRequestId, data))
+      .catch((loadError) => applyLoadError(initialRequestId, loadError))
+      .finally(() => finishLoad(initialRequestId))
+
+    const operatorChannel =
+      subscribeToAdminOperatorLocations(refreshMapData)
+    const requestChannel = subscribeToAdminTowRequests(refreshMapData)
+    const refreshInterval = window.setInterval(refreshMapData, 30000)
     const freshnessInterval = window.setInterval(
       () => setCurrentTime(Date.now()),
       15000,
     )
 
     return () => {
+      active = false
+      latestMapRequest.current += 1
       window.clearInterval(refreshInterval)
       window.clearInterval(freshnessInterval)
       supabaseClient?.removeChannel(operatorChannel)

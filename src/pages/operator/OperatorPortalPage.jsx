@@ -46,6 +46,7 @@ const nextRequestStatus = {
 function OperatorPortalPage() {
   const watchIdRef = useRef(null)
   const lastSentAtRef = useRef(0)
+  const latestOperatorData = useRef(0)
   const [operator, setOperator] = useState(null)
   const [requests, setRequests] = useState([])
   const [loading, setLoading] = useState(true)
@@ -57,15 +58,21 @@ function OperatorPortalPage() {
 
   const loadOperatorData = useCallback(async () => {
     const operatorData = await getOperatorSession()
-    setOperator(operatorData)
-    setRequests(await getOperatorActiveRequests(operatorData.id))
+    const activeRequests = await getOperatorActiveRequests(operatorData.id)
+    return { operator: operatorData, requests: activeRequests }
   }, [])
 
   useEffect(() => {
     let active = true
+    const requestId = ++latestOperatorData.current
     loadOperatorData()
+      .then(({ operator: operatorData, requests: activeRequests }) => {
+        if (!active || requestId !== latestOperatorData.current) return
+        setOperator(operatorData)
+        setRequests(activeRequests)
+      })
       .catch((loadError) => {
-        if (active) {
+        if (active && requestId === latestOperatorData.current) {
           setError(
             loadError instanceof Error
               ? loadError.message
@@ -74,10 +81,13 @@ function OperatorPortalPage() {
         }
       })
       .finally(() => {
-        if (active) setLoading(false)
+        if (active && requestId === latestOperatorData.current) {
+          setLoading(false)
+        }
       })
     return () => {
       active = false
+      latestOperatorData.current += 1
       if (watchIdRef.current !== null) {
         navigator.geolocation?.clearWatch(watchIdRef.current)
       }
@@ -86,12 +96,33 @@ function OperatorPortalPage() {
 
   useEffect(() => {
     if (!operator) return undefined
+    let active = true
+    const refreshOperatorData = () => {
+      const requestId = ++latestOperatorData.current
+      loadOperatorData()
+        .then(({ operator: operatorData, requests: activeRequests }) => {
+          if (!active || requestId !== latestOperatorData.current) return
+          setOperator(operatorData)
+          setRequests(activeRequests)
+        })
+        .catch((loadError) => {
+          if (active && requestId === latestOperatorData.current) {
+            setError(
+              loadError instanceof Error
+                ? loadError.message
+                : 'No se pudo cargar el portal de operador.',
+            )
+          }
+        })
+    }
     const channel = subscribeToOperatorRequests(
       operator.id,
-      loadOperatorData,
+      refreshOperatorData,
     )
-    const interval = window.setInterval(loadOperatorData, 30000)
+    const interval = window.setInterval(refreshOperatorData, 30000)
     return () => {
+      active = false
+      latestOperatorData.current += 1
       window.clearInterval(interval)
       supabaseClient?.removeChannel(channel)
     }

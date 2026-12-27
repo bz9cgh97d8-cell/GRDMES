@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import CustomerPortalHeader from '../../components/customer/CustomerPortalHeader.jsx'
 import Icon from '../../components/ui/Icon.jsx'
@@ -73,39 +73,60 @@ function CustomerRequestStatusPage() {
     requestId: null,
   })
   const [currentTime, setCurrentTime] = useState(0)
+  const latestRequest = useRef(0)
   const trackingRequestId =
     request?.assigned_operator_id && trackingStatuses.has(request.status)
       ? request.id
       : null
 
-  const loadRequest = useCallback(async () => {
-    try {
-      const data = await getCustomerTowRequest(customerId, requestId)
-      setRequest(data)
+  useEffect(() => {
+    let active = true
+    const applyRequest = (requestSequence, nextRequest) => {
+      if (!active || requestSequence !== latestRequest.current) return
+      setRequest(nextRequest)
       setError('')
-    } catch (loadError) {
+    }
+    const applyLoadError = (requestSequence, loadError) => {
+      if (!active || requestSequence !== latestRequest.current) return
       setError(
         loadError instanceof Error
           ? loadError.message
           : 'No se pudo cargar el estado de la solicitud.',
       )
-    } finally {
-      setLoading(false)
     }
-  }, [customerId, requestId])
+    const finishLoad = (requestSequence) => {
+      if (active && requestSequence === latestRequest.current) {
+        setLoading(false)
+      }
+    }
+    const refreshRequest = () => {
+      const requestSequence = ++latestRequest.current
+      getCustomerTowRequest(customerId, requestId)
+        .then((nextRequest) => applyRequest(requestSequence, nextRequest))
+        .catch((loadError) => applyLoadError(requestSequence, loadError))
+        .finally(() => finishLoad(requestSequence))
+    }
 
-  useEffect(() => {
-    loadRequest()
+    const initialRequestSequence = ++latestRequest.current
+    getCustomerTowRequest(customerId, requestId)
+      .then((nextRequest) => applyRequest(initialRequestSequence, nextRequest))
+      .catch((loadError) =>
+        applyLoadError(initialRequestSequence, loadError),
+      )
+      .finally(() => finishLoad(initialRequestSequence))
+
     const channel = supabaseClient
-      ? subscribeToCustomerTowRequests(customerId, loadRequest)
+      ? subscribeToCustomerTowRequests(customerId, refreshRequest)
       : null
-    const interval = window.setInterval(loadRequest, 30000)
+    const interval = window.setInterval(refreshRequest, 30000)
 
     return () => {
+      active = false
+      latestRequest.current += 1
       window.clearInterval(interval)
       if (channel) supabaseClient?.removeChannel(channel)
     }
-  }, [customerId, loadRequest])
+  }, [customerId, requestId])
 
   useEffect(() => {
     if (!trackingRequestId) return undefined
