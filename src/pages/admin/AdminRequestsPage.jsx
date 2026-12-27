@@ -67,9 +67,7 @@ function AdminRequestsPage() {
   const [acceptanceMetadataAvailable, setAcceptanceMetadataAvailable] =
     useState(true)
   const [busyRequestId, setBusyRequestId] = useState('')
-  const [operatorSelections, setOperatorSelections] = useState({})
   const [cancellationReasons, setCancellationReasons] = useState({})
-  const [currentTime, setCurrentTime] = useState(() => Date.now())
 
   const loadRequests = useCallback(async () => {
     try {
@@ -100,13 +98,8 @@ function AdminRequestsPage() {
     loadRequests()
     const channel = subscribeToAdminTowRequests(loadRequests)
     const interval = window.setInterval(loadRequests, 30000)
-    const freshnessInterval = window.setInterval(
-      () => setCurrentTime(Date.now()),
-      15000,
-    )
     return () => {
       window.clearInterval(interval)
-      window.clearInterval(freshnessInterval)
       channel.unsubscribe()
     }
   }, [loadRequests])
@@ -147,27 +140,6 @@ function AdminRequestsPage() {
     }
   }
 
-  function saveAssignment(request) {
-    const operatorId =
-      operatorSelections[request.id] ?? request.assigned_operator_id ?? ''
-    if (!operatorId) {
-      setError('Selecciona un operador antes de asignar la solicitud.')
-      return
-    }
-    if (operatorId === request.assigned_operator_id) {
-      setNotice('Ese operador ya está asignado a esta solicitud.')
-      return
-    }
-
-    runUpdate(request, {
-      operatorId,
-    })
-  }
-
-  function removeAssignment(request) {
-    runUpdate(request, { status: 'pending_assignment' })
-  }
-
   function cancelRequest(request) {
     const cancellationReason = cancellationReasons[request.id] ?? ''
     if (!cancellationReason.trim()) {
@@ -186,7 +158,7 @@ function AdminRequestsPage() {
             Solicitudes de grúa
           </h1>
           <p className="mt-2 text-sm text-slate-600">
-            Asigna operadores conectados; el operador actualiza las etapas de la asistencia.
+            El operador actualiza las etapas de cada asistencia.
           </p>
         </div>
         <button
@@ -249,13 +221,6 @@ function AdminRequestsPage() {
             const acceptingOperator =
               operators.find((operator) => operator.user_id === request.accepted_by) ||
               assignedOperator
-            const activeOperators = operators.filter(
-              (operator) =>
-                operator.availability === 'available' &&
-                operator.last_seen_at &&
-                currentTime - new Date(operator.last_seen_at).getTime() <
-                  2 * 60 * 1000,
-            )
 
             return (
               <article
@@ -347,105 +312,43 @@ function AdminRequestsPage() {
                   </div>
 
                   {canDispatch ? (
-                  <div className="grid w-full gap-3 rounded-xl bg-slate-50 p-4 lg:max-w-sm">
-                    {['received', 'pending_assignment', 'operator_assigned'].includes(
-                      request.status,
-                    ) && (
-                      <>
+                    <div className="grid w-full gap-3 rounded-xl bg-slate-50 p-4 lg:max-w-sm">
+                      {!closedStatuses.has(request.status) && (
                         <label className="block text-xs font-semibold text-slate-700">
-                          Asignar operador
-                          <select
-                            className="auth-input"
+                          Motivo de cancelación
+                          <textarea
+                            className="auth-input min-h-20"
+                            maxLength={500}
                             onChange={(event) =>
-                              setOperatorSelections((current) => ({
+                              setCancellationReasons((current) => ({
                                 ...current,
                                 [request.id]: event.target.value,
                               }))
                             }
-                            value={
-                              operatorSelections[request.id] ??
-                              request.assigned_operator_id ??
-                              ''
-                            }
-                          >
-                            <option value="">Selecciona operador</option>
-                            {assignedOperator &&
-                              !activeOperators.some(
-                                (operator) => operator.id === assignedOperator.id,
-                              ) && (
-                                <option value={assignedOperator.id}>
-                                  {assignedOperator.full_name} (asignado)
-                                </option>
-                              )}
-                            {activeOperators
-                              .filter(
-                                (operator) =>
-                                  request.status !== 'operator_assigned' ||
-                                  operator.id === request.assigned_operator_id,
-                              )
-                              .map((operator) => (
-                              <option key={operator.id} value={operator.id}>
-                                {operator.full_name} · {operator.district || operator.province}
-                              </option>
-                              ))}
-                          </select>
+                            value={cancellationReasons[request.id] ?? ''}
+                          />
                         </label>
+                      )}
+                      {!closedStatuses.has(request.status) && (
                         <button
-                          className="min-h-10 rounded-lg bg-blue-800 px-4 text-xs font-semibold text-white hover:bg-blue-900 disabled:opacity-50"
-                          disabled={busyRequestId === request.id}
-                          onClick={() => saveAssignment(request)}
+                          className="min-h-10 rounded-lg border border-rose-200 bg-white px-4 text-xs font-semibold text-rose-800 hover:bg-rose-50 disabled:opacity-50"
+                          disabled={
+                            busyRequestId === request.id ||
+                            !(cancellationReasons[request.id] ?? '').trim()
+                          }
+                          onClick={() => cancelRequest(request)}
                           type="button"
                         >
-                          {busyRequestId === request.id ? 'Guardando...' : 'Guardar asignación'}
+                          {busyRequestId === request.id
+                            ? 'Guardando...'
+                            : 'Cancelar solicitud'}
                         </button>
-                        {request.status === 'operator_assigned' && (
-                          <button
-                            className="min-h-10 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-                            disabled={busyRequestId === request.id}
-                            onClick={() => removeAssignment(request)}
-                            type="button"
-                          >
-                            Retirar asignación
-                          </button>
-                        )}
-                      </>
-                    )}
-                    {!closedStatuses.has(request.status) && (
-                      <label className="block text-xs font-semibold text-slate-700">
-                        Motivo de cancelación
-                        <textarea
-                          className="auth-input min-h-20"
-                          maxLength={500}
-                          onChange={(event) =>
-                            setCancellationReasons((current) => ({
-                              ...current,
-                              [request.id]: event.target.value,
-                            }))
-                          }
-                          value={cancellationReasons[request.id] ?? ''}
-                        />
-                      </label>
-                    )}
-                    {!closedStatuses.has(request.status) && (
-                      <button
-                        className="min-h-10 rounded-lg border border-rose-200 bg-white px-4 text-xs font-semibold text-rose-800 hover:bg-rose-50 disabled:opacity-50"
-                        disabled={
-                          busyRequestId === request.id ||
-                          !(cancellationReasons[request.id] ?? '').trim()
-                        }
-                        onClick={() => cancelRequest(request)}
-                        type="button"
-                      >
-                        {busyRequestId === request.id
-                          ? 'Guardando...'
-                          : 'Cancelar solicitud'}
-                      </button>
-                    )}
-                  </div>
+                      )}
+                    </div>
                   ) : (
                     <p className="rounded-xl bg-slate-50 p-4 text-xs leading-5 text-slate-600 lg:max-w-sm">
-                      Tu rol permite consultar esta solicitud, pero no asignar
-                      operadores ni cambiar su estado.
+                      Tu rol permite consultar esta solicitud, pero no cambiar
+                      su estado.
                     </p>
                   )}
                 </div>
