@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import CustomerPortalHeader from '../../components/customer/CustomerPortalHeader.jsx'
 import Icon from '../../components/ui/Icon.jsx'
 import MapLibreMap from '../../components/maps/MapLibreMap.jsx'
 import useAuth from '../../contexts/useAuth.js'
 import openFreeMapProvider from '../../services/maps/openFreeMapProvider.js'
+import { reverseGeocode } from '../../services/maps/reverseGeocode.js'
 import {
   createTowRequest,
   getCustomerMemberships,
@@ -23,7 +24,11 @@ function TowRequestPage() {
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [locationMessage, setLocationMessage] = useState('')
+  const [pickupAddressStatus, setPickupAddressStatus] = useState('')
+  const [destinationAddressStatus, setDestinationAddressStatus] = useState('')
   const [locating, setLocating] = useState(false)
+  const pickupGeocodeRequest = useRef(0)
+  const destinationGeocodeRequest = useRef(0)
   const [pickupLocation, setPickupLocation] = useState(null)
   const [destinationLocation, setDestinationLocation] = useState(null)
   const [selectingDestination, setSelectingDestination] = useState(false)
@@ -57,15 +62,58 @@ function TowRequestPage() {
     loadMemberships()
   }, [loadMemberships])
 
+  const resolveAddress = useCallback(
+    (latitude, longitude, fieldName, requestRef, setStatus) => {
+      const requestId = ++requestRef.current
+      setStatus('Buscando referencia de ubicación...')
+
+      reverseGeocode(latitude, longitude)
+        .then((address) => {
+          if (requestRef.current !== requestId) return
+          if (!address) {
+            setStatus(
+              'No se encontró un nombre para este punto; puedes escribir una referencia.',
+            )
+            return
+          }
+          setForm((current) => ({ ...current, [fieldName]: address }))
+          setStatus('Referencia completada automáticamente.')
+        })
+        .catch(() => {
+          if (requestRef.current === requestId) {
+            setStatus(
+              'No se pudo identificar la ubicación; puedes escribir una referencia.',
+            )
+          }
+        })
+    },
+    [],
+  )
+
   const handleDestinationLocationSelect = useCallback((coordinates) => {
     if (!selectingDestination || !pickupLocation) return
     setDestinationLocation(coordinates)
+    setForm((current) => ({ ...current, destinationAddress: '' }))
     setSelectingDestination(false)
     setLocationMessage('Destino fijado en el mapa.')
-  }, [pickupLocation, selectingDestination])
+    resolveAddress(
+      coordinates[1],
+      coordinates[0],
+      'destinationAddress',
+      destinationGeocodeRequest,
+      setDestinationAddressStatus,
+    )
+  }, [pickupLocation, resolveAddress, selectingDestination])
 
   function updateForm(event) {
     const { name, value } = event.target
+    if (name === 'pickupAddress') {
+      pickupGeocodeRequest.current += 1
+      setPickupAddressStatus('')
+    } else if (name === 'destinationAddress') {
+      destinationGeocodeRequest.current += 1
+      setDestinationAddressStatus('')
+    }
     setForm((current) => ({ ...current, [name]: value }))
   }
 
@@ -112,8 +160,22 @@ function TowRequestPage() {
       ({ coords }) => {
         setPickupLocation([coords.longitude, coords.latitude])
         setDestinationLocation(null)
+        destinationGeocodeRequest.current += 1
+        setDestinationAddressStatus('')
+        setForm((current) => ({
+          ...current,
+          pickupAddress: '',
+          destinationAddress: '',
+        }))
         setSelectingDestination(true)
         setLocationMessage('Recogida fijada con GPS.')
+        resolveAddress(
+          coords.latitude,
+          coords.longitude,
+          'pickupAddress',
+          pickupGeocodeRequest,
+          setPickupAddressStatus,
+        )
         setLocating(false)
       },
       (error) => {
@@ -364,6 +426,8 @@ function TowRequestPage() {
                         className="inline-flex size-10 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                         onClick={() => {
                           setDestinationLocation(null)
+                          destinationGeocodeRequest.current += 1
+                          setDestinationAddressStatus('')
                           setForm((current) => ({
                             ...current,
                             destinationAddress: '',
@@ -383,6 +447,7 @@ function TowRequestPage() {
               <div className="mt-3 grid gap-3 sm:grid-cols-2 sm:gap-4">
                 <Field
                   label="Referencia de recogida (opcional)"
+                  hint={pickupAddressStatus}
                   name="pickupAddress"
                   onChange={updateForm}
                   value={form.pickupAddress}
@@ -390,6 +455,7 @@ function TowRequestPage() {
                 {pickupLocation && (
                   <Field
                     label="Referencia del destino (opcional)"
+                    hint={destinationAddressStatus}
                     name="destinationAddress"
                     onChange={updateForm}
                     value={form.destinationAddress}
@@ -546,6 +612,7 @@ function TowRequestPage() {
 function Field({
   autoComplete,
   label,
+  hint,
   name,
   onChange,
   required = false,
@@ -565,6 +632,15 @@ function Field({
         type={type}
         value={value}
       />
+      {hint && (
+        <span
+          aria-live="polite"
+          className="mt-1 block text-xs font-normal text-slate-500"
+          role="status"
+        >
+          {hint}
+        </span>
+      )}
     </label>
   )
 }
