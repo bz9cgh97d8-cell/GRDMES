@@ -141,17 +141,11 @@ export async function getAdminTowRequests() {
       .order('created_at', { ascending: false })
       .limit(200)
     throwQueryError(result.error, 'No se pudieron cargar las solicitudes')
-    return {
-      acceptanceMetadataAvailable: false,
-      requests: result.data,
-    }
+    return result.data
   }
 
   throwQueryError(result.error, 'No se pudieron cargar las solicitudes')
-  return {
-    acceptanceMetadataAvailable: true,
-    requests: result.data,
-  }
+  return result.data
 }
 
 export async function getAdminRequestLookups(customerIds) {

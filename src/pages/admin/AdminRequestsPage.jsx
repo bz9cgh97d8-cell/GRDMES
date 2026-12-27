@@ -64,24 +64,18 @@ function AdminRequestsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [acceptanceMetadataAvailable, setAcceptanceMetadataAvailable] =
-    useState(true)
   const [busyRequestId, setBusyRequestId] = useState('')
   const [cancellationReasons, setCancellationReasons] = useState({})
 
   const loadRequests = useCallback(async () => {
     try {
-      const {
-        acceptanceMetadataAvailable: hasAcceptanceMetadata,
-        requests: nextRequests,
-      } = await getAdminTowRequests()
+      const nextRequests = await getAdminTowRequests()
       const lookups = await getAdminRequestLookups([
         ...new Set(nextRequests.map((request) => request.customer_id)),
       ])
       setRequests(nextRequests)
       setProfiles(lookups.profiles)
       setOperators(lookups.operators)
-      setAcceptanceMetadataAvailable(hasAcceptanceMetadata)
       setError('')
     } catch (loadError) {
       setError(
@@ -173,18 +167,6 @@ function AdminRequestsPage() {
 
       {error && <Alert message={error} />}
       {notice && <p className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{notice}</p>}
-      {!acceptanceMetadataAvailable && (
-        <p
-          aria-live="polite"
-          className="mt-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900"
-          role="status"
-        >
-          Las solicitudes se cargaron, pero Supabase aún no tiene los datos de
-          aceptación del operador. Aplica en Supabase la migración
-          20261226163000_operator_request_progress.sql para habilitar este
-          detalle.
-        </p>
-      )}
 
       <div className="mt-6 flex flex-wrap items-end gap-3">
         <label className="block text-xs font-semibold text-slate-700">
