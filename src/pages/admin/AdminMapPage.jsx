@@ -39,12 +39,12 @@ function AdminMapPage() {
 
   const loadMapData = useCallback(async () => {
     try {
-      const [nextOperators, nextRequests] = await Promise.all([
+      const [nextOperators, requestResult] = await Promise.all([
         getAdminOperators(),
         getAdminTowRequests(),
       ])
       setOperators(nextOperators)
-      setRequests(nextRequests)
+      setRequests(requestResult.requests)
       setError('')
     } catch (loadError) {
       setError(

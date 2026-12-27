@@ -1,8 +1,8 @@
 BEGIN;
 
 ALTER TABLE public.service_requests
-  ADD COLUMN accepted_by uuid REFERENCES auth.users (id) ON DELETE SET NULL,
-  ADD COLUMN accepted_at timestamptz;
+  ADD COLUMN IF NOT EXISTS accepted_by uuid REFERENCES auth.users (id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS accepted_at timestamptz;
 
 ALTER TABLE public.service_requests
   DROP CONSTRAINT IF EXISTS service_requests_status_check;

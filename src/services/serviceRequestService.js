@@ -22,6 +22,20 @@ function throwQueryError(error, action) {
   throw new Error(`${action}: ${error.message}`)
 }
 
+function isMissingAcceptanceFieldError(error) {
+  const message =
+    typeof error?.message === 'string' ? error.message.toLowerCase() : ''
+  if (!['accepted_by', 'accepted_at'].some((field) => message.includes(field))) {
+    return false
+  }
+
+  return (
+    error.code === '42703' ||
+    error.code === 'PGRST204' ||
+    /does not exist|schema cache|could not find/i.test(message)
+  )
+}
+
 export async function createTowRequest({
   customerId,
   customerPhone,
@@ -110,16 +124,34 @@ export async function getRequestOperatorLocation(serviceRequestId) {
 
 export async function getAdminTowRequests() {
   const client = getClient()
-  const { data, error } = await client
+  const fields =
+    'id, request_number, customer_id, customer_phone, vehicle_make, vehicle_model, vehicle_plate, pickup_province, pickup_district, pickup_address, pickup_latitude, pickup_longitude, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id, accepted_by, accepted_at, cancellation_reason, created_at, updated_at'
+  let result = await client
     .from('service_requests')
-    .select(
-      'id, request_number, customer_id, customer_phone, vehicle_make, vehicle_model, vehicle_plate, pickup_province, pickup_district, pickup_address, pickup_latitude, pickup_longitude, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id, accepted_by, accepted_at, cancellation_reason, created_at, updated_at',
-    )
+    .select(fields)
     .order('created_at', { ascending: false })
     .limit(200)
 
-  throwQueryError(error, 'No se pudieron cargar las solicitudes')
-  return data
+  if (isMissingAcceptanceFieldError(result.error)) {
+    result = await client
+      .from('service_requests')
+      .select(
+        'id, request_number, customer_id, customer_phone, vehicle_make, vehicle_model, vehicle_plate, pickup_province, pickup_district, pickup_address, pickup_latitude, pickup_longitude, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id, cancellation_reason, created_at, updated_at',
+      )
+      .order('created_at', { ascending: false })
+      .limit(200)
+    throwQueryError(result.error, 'No se pudieron cargar las solicitudes')
+    return {
+      acceptanceMetadataAvailable: false,
+      requests: result.data,
+    }
+  }
+
+  throwQueryError(result.error, 'No se pudieron cargar las solicitudes')
+  return {
+    acceptanceMetadataAvailable: true,
+    requests: result.data,
+  }
 }
 
 export async function getAdminRequestLookups(customerIds) {

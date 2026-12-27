@@ -4,8 +4,12 @@ import {
   Map as MapLibre,
   Marker,
   NavigationControl,
+  setWorkerUrl,
 } from 'maplibre-gl'
+import mapLibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
+
+setWorkerUrl(mapLibreWorkerUrl)
 
 const emptyMarkers = []
 const emptyCoordinates = []

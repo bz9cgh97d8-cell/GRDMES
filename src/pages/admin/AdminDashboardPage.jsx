@@ -94,20 +94,11 @@ function AdminDashboardPage() {
         </button>
       </div>
 
-      {error ? (
+      {error && (
         <div className="mt-7 flex gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-4 text-sm leading-6 text-red-900">
           <Icon className="mt-0.5 size-5 shrink-0" name="info" />
           <p>{error}</p>
         </div>
-      ) : (
-        <div className="mt-7 flex gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-4 text-sm leading-6 text-blue-950">
-        <Icon className="mt-0.5 size-5 shrink-0" name="info" />
-        <p>
-          Datos consultados desde Supabase. Las unidades sin GPS reciente no se
-          cuentan como disponibles. Los ingresos corresponden solo a pagos
-          marcados como aprobados; no se realizan cobros desde este panel.
-        </p>
-      </div>
       )}
 
       <section
