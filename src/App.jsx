@@ -73,11 +73,7 @@ function App() {
           <Route path="/" element={<CustomerHomePage />} />
           <Route
             path="/planes"
-            element={
-              <Suspense fallback={<RouteLoadingPage />}>
-                <PlansPage />
-              </Suspense>
-            }
+            element={<ProtectedCustomerPage Page={PlansPage} />}
           />
           <Route element={<CustomerAuthRoutes />}>
             <Route path="/acceso" element={<></>} />

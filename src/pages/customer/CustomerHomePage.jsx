@@ -32,20 +32,7 @@ function CustomerHomePage() {
   }
 
   useEffect(() => {
-    const sectionIds = ['inicio', 'servicios', 'planes', 'contacto']
-    let plansPreloaded = false
-    const preloadPlans = () => {
-      if (plansPreloaded) return
-      plansPreloaded = true
-      void import('./PlansPage.jsx').catch((error) => {
-        console.error('No se pudo precargar la página de planes.', error)
-      })
-      void import('../../services/serviceRequestService.js')
-        .then(({ getPublicPlansAndRates }) => getPublicPlansAndRates())
-        .catch((error) => {
-          console.error('No se pudieron precargar los planes y tarifas.', error)
-        })
-    }
+    const sectionIds = ['inicio', 'servicios', 'contacto']
     const sections = sectionIds
       .map((sectionId) => document.getElementById(sectionId))
       .filter(Boolean)
@@ -64,23 +51,8 @@ function CustomerHomePage() {
       },
       { rootMargin: '-96px 0px -60% 0px', threshold: 0.1 },
     )
-    const plansSection = document.getElementById('planes')
-    const plansPreloadObserver = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          preloadPlans()
-          plansPreloadObserver.disconnect()
-        }
-      },
-      { rootMargin: '600px 0px' },
-    )
-
     sections.forEach((section) => observer.observe(section))
-    if (plansSection) plansPreloadObserver.observe(plansSection)
-    return () => {
-      observer.disconnect()
-      plansPreloadObserver.disconnect()
-    }
+    return () => observer.disconnect()
   }, [])
 
   return (
@@ -127,14 +99,6 @@ function CustomerHomePage() {
               onClick={() => selectSection('servicios')}
             >
               Grúa
-            </a>
-            <a
-              aria-current={activeSection === 'planes' ? 'location' : undefined}
-              className={`nav-link ${activeSection === 'planes' ? 'nav-link-active' : ''}`}
-              href="#planes"
-              onClick={() => selectSection('planes')}
-            >
-              Planes
             </a>
             <a
               aria-current={activeSection === 'contacto' ? 'location' : undefined}
@@ -294,50 +258,6 @@ function CustomerHomePage() {
                 </li>
               ))}
             </ul>
-          </div>
-        </section>
-
-        <section
-          aria-labelledby="plans-title"
-          className="scroll-mt-24 px-5 py-20 sm:px-8 sm:py-24"
-          id="planes"
-        >
-          <div className="mx-auto max-w-7xl">
-            <div className="mx-auto max-w-2xl text-center">
-              <p className="section-eyebrow">Planes de asistencia</p>
-              <h2 className="section-title" id="plans-title">
-                Beneficios claros, antes de elegir
-              </h2>
-              <p className="section-description mx-auto">
-                Los planes y precios activos se publican únicamente después de
-                ser configurados desde el panel administrativo. No mostramos
-                tarifas estimadas.
-              </p>
-            </div>
-            <div className="mx-auto mt-10 max-w-3xl rounded-2xl border border-blue-100 bg-blue-50/70 p-6 sm:p-8">
-              <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-                <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-white text-blue-800 shadow-sm">
-                  <Icon name="info" />
-                </span>
-                <div>
-                  <h3 className="font-semibold text-slate-950">
-                    Planes en preparación
-                  </h3>
-                  <p className="mt-1 text-sm leading-6 text-slate-600">
-                    Estamos definiendo las opciones de membresía y las tarifas
-                    para el servicio de grúa. Los detalles estarán disponibles
-                    antes de habilitar cualquier compra.
-                  </p>
-                </div>
-                <Link
-                  className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-blue-200 bg-white px-4 text-sm font-semibold text-blue-900 transition hover:border-blue-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800 sm:ml-auto"
-                  to="/planes"
-                >
-                  Ver planes y tarifas
-                  <Icon name="arrow-right" />
-                </Link>
-              </div>
-            </div>
           </div>
         </section>
 
