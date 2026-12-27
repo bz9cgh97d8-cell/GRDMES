@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../../components/ui/Icon.jsx'
 import {
   getAdminOperatorAccounts,
   getAdminOperators,
   saveOperator,
+  subscribeToAdminOperatorLocations,
 } from '../../services/serviceRequestService.js'
 
 const emptyOperator = {
@@ -32,6 +33,7 @@ function AdminOperatorsPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const latestOperatorRefresh = useRef(0)
 
   const loadOperators = useCallback(async () => {
     const [nextOperators, nextAccounts] = await Promise.all([
@@ -72,28 +74,40 @@ function AdminOperatorsPage() {
 
   useEffect(() => {
     let active = true
-    loadOperators()
-      .then(({ operators: nextOperators, accounts: nextAccounts }) => {
-        if (!active) return
-        setOperators(nextOperators)
-        setAccounts(nextAccounts)
-        setError('')
-      })
-      .catch((loadError) => {
-        if (active) {
-          setError(
-            loadError instanceof Error
-              ? loadError.message
-              : 'No se pudieron cargar los operadores.',
-          )
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
+    const refreshOperators = () => {
+      const requestId = ++latestOperatorRefresh.current
+      loadOperators()
+        .then(({ operators: nextOperators, accounts: nextAccounts }) => {
+          if (!active || requestId !== latestOperatorRefresh.current) return
+          setOperators(nextOperators)
+          setAccounts(nextAccounts)
+          setError('')
+        })
+        .catch((loadError) => {
+          if (active && requestId === latestOperatorRefresh.current) {
+            setError(
+              loadError instanceof Error
+                ? loadError.message
+                : 'No se pudieron cargar los operadores.',
+            )
+          }
+        })
+        .finally(() => {
+          if (active && requestId === latestOperatorRefresh.current) {
+            setLoading(false)
+          }
+        })
+    }
+
+    refreshOperators()
+    const channel = subscribeToAdminOperatorLocations(refreshOperators)
+    const interval = window.setInterval(refreshOperators, 30000)
 
     return () => {
       active = false
+      latestOperatorRefresh.current += 1
+      window.clearInterval(interval)
+      channel.unsubscribe()
     }
   }, [loadOperators])
 
@@ -343,7 +357,7 @@ function AdminOperatorsPage() {
                         </p>
                         <p className="mt-2 text-xs text-slate-500">
                           {operator.availability === 'available' && stale
-                            ? 'GPS desactualizado; no se asignará como disponible.'
+                            ? 'GPS sin actualizar; se conserva la última posición y no se asigna hasta recibir una nueva.'
                             : `Estado: ${operator.availability}`}
                         </p>
                       </div>

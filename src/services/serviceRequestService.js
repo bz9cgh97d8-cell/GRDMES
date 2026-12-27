@@ -268,7 +268,7 @@ export function subscribeToCustomerTowRequests(customerId, onChange) {
     .subscribe()
 }
 
-export function subscribeToAdminTowRequests(onChange) {
+export function subscribeToAdminTowRequests(onChange, onStatusChange = () => {}) {
   const client = getClient()
 
   return client
@@ -278,10 +278,10 @@ export function subscribeToAdminTowRequests(onChange) {
       { event: '*', schema: 'public', table: 'service_requests' },
       onChange,
     )
-    .subscribe()
+    .subscribe(onStatusChange)
 }
 
-export function subscribeToAdminOperatorLocations(onChange) {
+export function subscribeToAdminOperatorLocations(onChange, onStatusChange = () => {}) {
   const client = getClient()
   return client
     .channel('admin-operator-locations')
@@ -290,7 +290,7 @@ export function subscribeToAdminOperatorLocations(onChange) {
       { event: '*', schema: 'public', table: 'operators' },
       onChange,
     )
-    .subscribe()
+    .subscribe(onStatusChange)
 }
 
 export function subscribeToOperatorRequests(operatorId, onChange) {

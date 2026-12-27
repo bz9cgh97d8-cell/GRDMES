@@ -29,12 +29,22 @@ const requestStatusLabels = {
   operator_on_site: 'Operador en ubicación',
 }
 
+function isOperatorLocationFresh(operator, now) {
+  const lastSeenAt = new Date(operator.last_seen_at || '').getTime()
+  const age = now - lastSeenAt
+  return Number.isFinite(lastSeenAt) && age >= 0 && age < 2 * 60 * 1000
+}
+
 function AdminMapPage() {
   const [operators, setOperators] = useState([])
   const [requests, setRequests] = useState([])
   const [selectedOperatorId, setSelectedOperatorId] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [realtimeStatus, setRealtimeStatus] = useState({
+    operators: false,
+    requests: false,
+  })
   const [currentTime, setCurrentTime] = useState(() => Date.now())
   const latestMapRequest = useRef(0)
 
@@ -82,9 +92,28 @@ function AdminMapPage() {
       .catch((loadError) => applyLoadError(initialRequestId, loadError))
       .finally(() => finishLoad(initialRequestId))
 
-    const operatorChannel =
-      subscribeToAdminOperatorLocations(refreshMapData)
-    const requestChannel = subscribeToAdminTowRequests(refreshMapData)
+    const operatorChannel = subscribeToAdminOperatorLocations(
+      refreshMapData,
+      (status) => {
+        if (active) {
+          setRealtimeStatus((current) => ({
+            ...current,
+            operators: status === 'SUBSCRIBED',
+          }))
+        }
+      },
+    )
+    const requestChannel = subscribeToAdminTowRequests(
+      refreshMapData,
+      (status) => {
+        if (active) {
+          setRealtimeStatus((current) => ({
+            ...current,
+            requests: status === 'SUBSCRIBED',
+          }))
+        }
+      },
+    )
     const refreshInterval = window.setInterval(refreshMapData, 30000)
     const freshnessInterval = window.setInterval(
       () => setCurrentTime(Date.now()),
@@ -101,21 +130,41 @@ function AdminMapPage() {
     }
   }, [loadMapData])
 
-  const freshOperators = operators.filter((operator) => {
-    const age = operator.last_seen_at
-      ? currentTime - new Date(operator.last_seen_at).getTime()
-      : Number.POSITIVE_INFINITY
-    const isFresh =
-      age >= 0 &&
-      age < 2 * 60 * 1000 &&
-      operator.current_latitude !== null &&
-      operator.current_longitude !== null
-
-    return (
-      isFresh &&
-      ['available', 'busy'].includes(operator.availability)
-    )
-  })
+  const locatedOperators = useMemo(
+    () =>
+      operators.filter(
+        (operator) =>
+          ['available', 'busy'].includes(operator.availability) &&
+          Number.isFinite(operator.current_latitude) &&
+          Number.isFinite(operator.current_longitude),
+      ),
+    [operators],
+  )
+  const freshOperators = locatedOperators.filter((operator) =>
+    isOperatorLocationFresh(operator, currentTime),
+  )
+  const staleOperators = locatedOperators.filter(
+    (operator) => !isOperatorLocationFresh(operator, currentTime),
+  )
+  const realtimeChannelCount = Object.values(realtimeStatus).filter(Boolean).length
+  const realtimeLabel =
+    loading
+      ? 'Cargando GPS'
+      : error
+        ? 'Conexión con error'
+        : realtimeChannelCount === 2
+          ? 'Realtime conectado'
+          : realtimeChannelCount === 1
+            ? 'Realtime parcial · respaldo cada 30 s'
+            : 'Sin Realtime · consulta cada 30 s'
+  const realtimeDotColor =
+    loading
+      ? 'bg-amber-500'
+      : error
+        ? 'bg-red-500'
+        : realtimeChannelCount === 2
+          ? 'bg-emerald-500'
+          : 'bg-amber-500'
 
   const activeRequests = requests.filter((request) =>
     operatorActiveStatuses.has(request.status),
@@ -123,19 +172,28 @@ function AdminMapPage() {
 
   const mapMarkers = useMemo(
     () =>
-      freshOperators.map((operator) => ({
-        id: `operator:${operator.id}`,
-        label: `${operator.full_name} · ${
+      locatedOperators.map((operator) => {
+        const fresh = isOperatorLocationFresh(operator, currentTime)
+        const availabilityLabel =
           operator.availability === 'available' ? 'Disponible' : 'En asistencia'
-        }`,
-        color: operator.availability === 'available' ? '#15803d' : '#dc2626',
-        icon: 'tow',
-        coordinates: [operator.current_longitude, operator.current_latitude],
-      })),
-    [freshOperators],
+        return {
+          id: `operator:${operator.id}`,
+          label: fresh
+            ? `${operator.full_name} · ${availabilityLabel}`
+            : `${operator.full_name} · Última posición conocida · GPS desactualizado`,
+          color: fresh
+            ? operator.availability === 'available'
+              ? '#15803d'
+              : '#dc2626'
+            : '#64748b',
+          icon: 'tow',
+          coordinates: [operator.current_longitude, operator.current_latitude],
+        }
+      }),
+    [currentTime, locatedOperators],
   )
 
-  const selectedOperator = freshOperators.find(
+  const selectedOperator = locatedOperators.find(
     (operator) => operator.id === selectedOperatorId,
   )
   const selectedRequests = activeRequests.filter(
@@ -144,7 +202,10 @@ function AdminMapPage() {
   const availableCount = freshOperators.filter(
     (operator) => operator.availability === 'available',
   ).length
-  const busyCount = freshOperators.length - availableCount
+  const busyCount = freshOperators.filter(
+    (operator) => operator.availability === 'busy',
+  ).length
+  const staleCount = staleOperators.length
 
   return (
     <div>
@@ -155,14 +216,15 @@ function AdminMapPage() {
             Mapa en tiempo real
           </h1>
           <p className="mt-2 text-sm text-slate-600">
-            Ubicación en vivo de operadores de grúa conectados.
+            En vivo cuando el GPS está reciente; las últimas posiciones se
+            conservan como referencia.
           </p>
         </div>
         <span className="inline-flex w-fit items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600">
           <span
-            className={`size-2 rounded-full ${loading ? 'bg-amber-500' : error ? 'bg-red-500' : 'bg-emerald-500'}`}
+            className={`size-2 rounded-full ${realtimeDotColor}`}
           />
-          {loading ? 'Cargando GPS' : error ? 'Conexión con error' : 'GPS y cambios en vivo'}
+          {realtimeLabel}
         </span>
       </div>
 
@@ -179,9 +241,8 @@ function AdminMapPage() {
         >
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
             <p className="text-sm font-semibold text-slate-800">
-              {freshOperators.length} operador
-              {freshOperators.length === 1 ? '' : 'es'} conectado
-              {freshOperators.length === 1 ? '' : 's'}
+              {locatedOperators.length} operador
+              {locatedOperators.length === 1 ? '' : 'es'} con ubicación guardada
             </p>
             <div className="flex flex-wrap gap-3 text-xs text-slate-600">
               <span className="inline-flex items-center gap-1.5">
@@ -191,6 +252,10 @@ function AdminMapPage() {
               <span className="inline-flex items-center gap-1.5">
                 <span className="size-2.5 rounded-full bg-red-600" />
                 {busyCount} en asistencia
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full bg-slate-500" />
+                {staleCount} con GPS antiguo
               </span>
             </div>
           </div>
@@ -213,9 +278,9 @@ function AdminMapPage() {
             />
           </div>
           <p className="px-1 pt-3 text-xs leading-5 text-slate-500">
-            Selecciona un icono de grúa para ver sus datos. Las posiciones se
-            actualizan en vivo y se ocultan si llevan más de dos minutos sin
-            actualizarse.
+            Selecciona un icono de grúa para ver sus datos. La última posición
+            conocida se conserva en gris si supera dos minutos; no se usa para
+            asignar servicios hasta recibir una ubicación GPS reciente.
           </p>
         </section>
 
@@ -224,21 +289,23 @@ function AdminMapPage() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-slate-950">
-                  Operadores activos
+                  Operadores en el mapa
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
-                  Solo grúas con GPS reciente.
+                  Las posiciones antiguas aparecen en gris como referencia.
                 </p>
               </div>
               <Icon className="text-blue-800" name="tow" />
             </div>
-            {freshOperators.length === 0 ? (
+            {locatedOperators.length === 0 ? (
               <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
-                No hay operadores disponibles o atendiendo con GPS reciente.
+                No hay operadores con una ubicación GPS guardada.
               </p>
             ) : (
               <ul className="mt-4 space-y-2">
-                {freshOperators.map((operator) => (
+                {locatedOperators.map((operator) => {
+                  const fresh = isOperatorLocationFresh(operator, currentTime)
+                  return (
                   <li key={operator.id}>
                     <button
                       className={`flex min-h-12 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition ${
@@ -251,9 +318,11 @@ function AdminMapPage() {
                     >
                       <span
                         className={`grid size-9 shrink-0 place-items-center rounded-full text-white ${
-                          operator.availability === 'available'
-                            ? 'bg-green-700'
-                            : 'bg-red-600'
+                          !fresh
+                            ? 'bg-slate-500'
+                            : operator.availability === 'available'
+                              ? 'bg-green-700'
+                              : 'bg-red-600'
                         }`}
                       >
                         <Icon className="size-5" name="tow" />
@@ -263,14 +332,17 @@ function AdminMapPage() {
                           {operator.full_name}
                         </span>
                         <span className="mt-0.5 block text-xs text-slate-600">
-                          {operator.availability === 'available'
-                            ? 'Disponible'
-                            : 'En asistencia'}
+                          {fresh
+                            ? operator.availability === 'available'
+                              ? 'Disponible'
+                              : 'En asistencia'
+                            : 'Última posición conocida · GPS desactualizado'}
                         </span>
                       </span>
                     </button>
                   </li>
-                ))}
+                  )
+                })}
               </ul>
             )}
           </section>
@@ -287,16 +359,20 @@ function AdminMapPage() {
                 <p className="text-slate-600">{selectedOperator.phone}</p>
                 <p className="text-slate-600">{selectedOperator.email}</p>
                 <p className="text-slate-600">
-                  {selectedOperator.availability === 'available'
-                    ? 'Disponible'
-                    : 'En asistencia'}
+                  {isOperatorLocationFresh(selectedOperator, currentTime)
+                    ? selectedOperator.availability === 'available'
+                      ? 'Disponible'
+                      : 'En asistencia'
+                    : 'GPS desactualizado · última posición conocida'}
                   {' · '}
                   {[selectedOperator.district, selectedOperator.province]
                     .filter(Boolean)
                     .join(', ')}
                 </p>
                 <p className="text-xs text-slate-500">
-                  GPS {new Date(selectedOperator.last_seen_at).toLocaleTimeString('es-PA')}
+                  {selectedOperator.last_seen_at
+                    ? `Última actualización GPS: ${new Date(selectedOperator.last_seen_at).toLocaleTimeString('es-PA')}`
+                    : 'Sin registro de la última actualización GPS'}
                 </p>
                 {selectedOperator.availability === 'busy' && (
                   <div className="mt-4 border-t border-slate-200 pt-4">

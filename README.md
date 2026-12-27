@@ -55,7 +55,12 @@ operadores, precios, pagos ni posiciones GPS ficticios.
    - `supabase/migrations/20261226163000_operator_request_progress.sql`
 5. Confirma que las migraciones finalizaron sin error antes de probar las
    páginas privadas.
-6. Para mostrar distancia vial y llegada estimada con tráfico actual, configura
+6. Despliega la función que calcula los operadores cercanos:
+   `supabase functions deploy nearby-operators --project-ref <PROJECT_REF>`.
+   Sin esta función, la pantalla de confirmación no puede mostrar las unidades
+   cercanas, aunque el servidor todavía puede asignar una unidad al crear la
+   solicitud.
+7. Para mostrar distancia vial y llegada estimada con tráfico actual, configura
    `TOMTOM_ROUTING_API_KEY` como secreto con
    `supabase secrets set TOMTOM_ROUTING_API_KEY=TU_CLAVE`, reemplazando
    `TU_CLAVE` por la clave del proveedor, y despliega `operator-eta` con

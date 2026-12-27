@@ -45,6 +45,9 @@ const nextRequestStatus = {
 
 function OperatorPortalPage() {
   const watchIdRef = useRef(null)
+  const positionRefreshIntervalRef = useRef(null)
+  const positionRefreshPendingRef = useRef(false)
+  const sharingActiveRef = useRef(false)
   const lastSentAtRef = useRef(0)
   const latestOperatorData = useRef(0)
   const [operator, setOperator] = useState(null)
@@ -88,8 +91,14 @@ function OperatorPortalPage() {
     return () => {
       active = false
       latestOperatorData.current += 1
+      sharingActiveRef.current = false
+      if (positionRefreshIntervalRef.current !== null) {
+        window.clearInterval(positionRefreshIntervalRef.current)
+        positionRefreshIntervalRef.current = null
+      }
       if (watchIdRef.current !== null) {
         navigator.geolocation?.clearWatch(watchIdRef.current)
+        watchIdRef.current = null
       }
     }
   }, [loadOperatorData])
@@ -135,29 +144,35 @@ function OperatorPortalPage() {
       setError('Este navegador no ofrece geolocalización.')
       return
     }
-    if (watchIdRef.current !== null) return
+    if (watchIdRef.current !== null || sharingActiveRef.current) return
 
+    sharingActiveRef.current = true
     try {
       await recordPositionOnce()
+      if (!sharingActiveRef.current) return
+      lastSentAtRef.current = Date.now()
       watchIdRef.current = navigator.geolocation.watchPosition(
         ({ coords }) => {
-          const now = Date.now()
-          if (now - lastSentAtRef.current < 10000) return
-          lastSentAtRef.current = now
-          void savePosition(coords).catch(() => {})
+          submitPosition(coords)
         },
-        (gpsError) => {
-          setError(
-            gpsError.code === gpsError.PERMISSION_DENIED
-              ? 'No se concedió permiso para compartir tu ubicación GPS.'
-              : 'Se perdió la señal GPS. La unidad dejará de considerarse disponible si la ubicación queda desactualizada.',
-          )
-          setGpsStatus('Sin señal GPS actual')
-        },
+        reportGpsError,
         { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
+      )
+      positionRefreshIntervalRef.current = window.setInterval(
+        refreshGpsPosition,
+        15000,
       )
       setSharing(true)
     } catch (gpsError) {
+      sharingActiveRef.current = false
+      if (watchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(watchIdRef.current)
+        watchIdRef.current = null
+      }
+      if (positionRefreshIntervalRef.current !== null) {
+        window.clearInterval(positionRefreshIntervalRef.current)
+        positionRefreshIntervalRef.current = null
+      }
       setError(
         gpsError instanceof Error
           ? gpsError.message
@@ -196,7 +211,11 @@ function OperatorPortalPage() {
       await recordOperatorLocation(coords.latitude, coords.longitude)
       setCurrentLocation([coords.longitude, coords.latitude])
       setGpsStatus(`GPS actualizado ${new Date().toLocaleTimeString('es-PA')}`)
-      if (operator?.availability !== 'available' && requests.length === 0) {
+      if (
+        sharingActiveRef.current &&
+        operator?.availability !== 'available' &&
+        requests.length === 0
+      ) {
         await setOperatorAvailability('available')
         setOperator((current) => ({ ...current, availability: 'available' }))
       }
@@ -210,10 +229,57 @@ function OperatorPortalPage() {
     }
   }
 
+  function submitPosition(coords) {
+    if (!sharingActiveRef.current) return
+    const now = Date.now()
+    if (now - lastSentAtRef.current < 10000) return
+    lastSentAtRef.current = now
+    void savePosition(coords).catch(() => {})
+  }
+
+  function refreshGpsPosition() {
+    if (
+      !sharingActiveRef.current ||
+      positionRefreshPendingRef.current ||
+      !navigator.geolocation
+    ) {
+      return
+    }
+
+    positionRefreshPendingRef.current = true
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        positionRefreshPendingRef.current = false
+        submitPosition(coords)
+      },
+      (gpsError) => {
+        positionRefreshPendingRef.current = false
+        if (sharingActiveRef.current) reportGpsError(gpsError)
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
+    )
+  }
+
+  function reportGpsError(gpsError) {
+    if (!sharingActiveRef.current) return
+    setError(
+      gpsError.code === gpsError.PERMISSION_DENIED
+        ? 'No se concedió permiso para compartir tu ubicación GPS.'
+        : 'Se perdió la señal GPS. La unidad dejará de considerarse disponible si la ubicación queda desactualizada.',
+    )
+    setGpsStatus('Sin señal GPS actual')
+  }
+
   async function stopSharing() {
+    sharingActiveRef.current = false
+    positionRefreshPendingRef.current = false
     if (watchIdRef.current !== null) {
       navigator.geolocation?.clearWatch(watchIdRef.current)
       watchIdRef.current = null
+    }
+    if (positionRefreshIntervalRef.current !== null) {
+      window.clearInterval(positionRefreshIntervalRef.current)
+      positionRefreshIntervalRef.current = null
     }
     setSharing(false)
     setGpsStatus('GPS detenido')
