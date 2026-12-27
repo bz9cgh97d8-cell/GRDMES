@@ -14,6 +14,16 @@ export function getAuthErrorMessage(error) {
   if (
     error &&
     typeof error === 'object' &&
+    (error.code === 'invalid_credentials' ||
+      (typeof error.message === 'string' &&
+        error.message.toLowerCase().includes('invalid login credentials')))
+  ) {
+    return 'Correo electrónico o contraseña incorrectos.'
+  }
+
+  if (
+    error &&
+    typeof error === 'object' &&
     (error.code === 'email_not_confirmed' ||
       error.message === 'Email not confirmed')
   ) {
