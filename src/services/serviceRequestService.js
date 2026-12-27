@@ -507,26 +507,118 @@ export async function getAdminOperators() {
   return data
 }
 
+export async function getAdminOperatorAccounts() {
+  const client = getClient()
+  const { data, error } = await client
+    .from('profiles')
+    .select('id, full_name, phone')
+    .order('full_name')
+  throwQueryError(error, 'No se pudieron cargar las cuentas existentes')
+  return data
+}
+
+function throwOperatorSaveError(error, action) {
+  if (!error) return
+  const message = `${error.message || ''} ${error.details || ''}`.toLowerCase()
+  if (error.code === '23505' && message.includes('operators_user_id_key')) {
+    throw new Error(`${action}: esta cuenta ya está vinculada a otro operador.`)
+  }
+  if (error.code === '23505' && message.includes('operator_vehicles_plate_key')) {
+    throw new Error(`${action}: la placa ya está registrada en otra grúa.`)
+  }
+  throwQueryError(error, action)
+}
+
 export async function saveOperator(operator) {
   const client = getClient()
-  const { id, ...values } = operator
+  const {
+    id,
+    vehicleId,
+    vehicleMake,
+    vehicleModel,
+    vehiclePlate,
+  } = operator
+  const plate = typeof vehiclePlate === 'string' ? vehiclePlate.trim() : ''
+  if (!plate) {
+    throw new Error('Ingresa la placa de la grúa.')
+  }
+
+  if (operator.user_id) {
+    let accountQuery = client
+      .from('operators')
+      .select('id')
+      .eq('user_id', operator.user_id)
+    if (id) accountQuery = accountQuery.neq('id', id)
+    const { data: linkedOperator, error: accountError } =
+      await accountQuery.maybeSingle()
+    throwQueryError(accountError, 'No se pudo validar la cuenta seleccionada')
+    if (linkedOperator) {
+      throw new Error('Esta cuenta ya está vinculada a otro operador.')
+    }
+  }
+
+  const { data: existingVehicle, error: vehicleLookupError } = await client
+    .from('operator_vehicles')
+    .select('id')
+    .eq('plate', plate)
+    .maybeSingle()
+  throwQueryError(vehicleLookupError, 'No se pudo validar la placa')
+  if (existingVehicle && existingVehicle.id !== vehicleId) {
+    throw new Error('La placa ya está registrada en otra grúa.')
+  }
+
+  const values = {
+    user_id: operator.user_id || null,
+    full_name: operator.full_name.trim(),
+    identification_number: operator.identification_number.trim(),
+    phone: operator.phone.trim(),
+    email: operator.email?.trim() || null,
+    province: operator.province.trim(),
+    district: operator.district.trim() || null,
+    coverage_area: operator.coverage_area.trim() || null,
+    availability: operator.availability,
+  }
   const result = id
     ? await client.from('operators').update(values).eq('id', id).select().single()
     : await client.from('operators').insert(values).select().single()
-  throwQueryError(result.error, 'No se pudo guardar el operador')
+  throwOperatorSaveError(result.error, 'No se pudo guardar el operador')
 
-  if (operator.vehiclePlate?.trim()) {
-    const { error } = await client.from('operator_vehicles').upsert(
-      {
-        operator_id: result.data.id,
-        vehicle_type: 'tow_truck',
-        make: operator.vehicleMake?.trim() || null,
-        model: operator.vehicleModel?.trim() || null,
-        plate: operator.vehiclePlate.trim(),
-      },
-      { onConflict: 'plate' },
-    )
-    throwQueryError(error, 'No se pudo guardar la grúa del operador')
+  const vehicleValues = {
+    make: vehicleMake?.trim() || null,
+    model: vehicleModel?.trim() || null,
+    plate,
+  }
+  if (vehicleId) {
+    const { data: updatedVehicle, error } = await client
+      .from('operator_vehicles')
+      .update(vehicleValues)
+      .eq('id', vehicleId)
+      .eq('operator_id', result.data.id)
+      .select('id')
+      .maybeSingle()
+    if (error) {
+      throwOperatorSaveError(
+        error,
+        'El operador se guardó, pero no se pudo actualizar su grúa',
+      )
+    }
+    if (!updatedVehicle) {
+      throw new Error(
+        'El operador se guardó, pero no se encontró la grúa asignada para actualizarla.',
+      )
+    }
+  } else {
+    const { error } = await client.from('operator_vehicles').insert({
+      ...vehicleValues,
+      operator_id: result.data.id,
+      vehicle_type: 'tow_truck',
+    })
+    if (error) {
+      throwOperatorSaveError(
+        error,
+        'El operador se guardó, pero no se pudo asignar la grúa',
+      )
+    }
   }
 
   return result.data

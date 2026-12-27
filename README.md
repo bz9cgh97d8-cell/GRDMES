@@ -37,6 +37,7 @@ npm run build
   mientras la página está abierta.
 - `/admin/acceso`: inicio de sesión administrativo.
 - `/admin`: panel con dashboard, mapa, solicitudes y gestión por rol.
+- `/admin/operadores`: registro de operadores, vínculo de cuentas existentes y asignación de grúas.
 
 El servicio ofrecido en la aplicación es **grúa**. No se crean clientes,
 operadores, precios, pagos ni posiciones GPS ficticios.
@@ -92,9 +93,18 @@ registros futuros.
   y el seguimiento de cada solicitud se muestran en pantallas separadas; el
   cliente ve únicamente sus solicitudes y la ubicación reciente del operador
   asignado mientras el servicio sigue activo.
-- **Operadores:** crea primero la cuenta en Supabase Auth, regístrala en el
-  panel y asocia su UUID. Para ser asignable debe tener una grúa y GPS recibido
-  durante los últimos dos minutos. El mapa administrativo muestra solo grúas
+- **Operadores:** crea primero la cuenta desde Supabase Auth; en
+  `/admin/operadores`, elige su perfil existente (nombre, teléfono e ID),
+  registra los datos operativos y la grúa. La pantalla no crea cuentas ni
+  contraseñas: usa `profiles.id` para vincular `operators.user_id`, y registra
+  la unidad en `operator_vehicles.operator_id`. Las cuentas ya vinculadas a
+  otro operador y las placas registradas no se pueden reasignar desde ese
+  formulario. Las tablas `profiles`, `operators` y `operator_vehicles` se
+  consultan/escriben con la sesión administrativa y sus políticas RLS; no se
+  usa `service_role`. Solo los roles `owner`, `admin` y `operator_manager`
+  pueden administrar operadores y grúas. Si se deja la opción sin vincular, el
+  operador no podrá iniciar sesión en AppOperadores. Para ser asignable debe
+  tener una grúa y GPS recibido durante los últimos dos minutos. El mapa administrativo muestra solo grúas
   conectadas, en verde si están disponibles y en rojo si atienden una
   asistencia; al seleccionar una grúa ocupada, los detalles muestran las
   direcciones guardadas para la recogida y el destino, nunca sus coordenadas.

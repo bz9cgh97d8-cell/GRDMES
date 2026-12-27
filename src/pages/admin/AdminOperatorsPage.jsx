@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Icon from '../../components/ui/Icon.jsx'
 import {
+  getAdminOperatorAccounts,
   getAdminOperators,
   saveOperator,
 } from '../../services/serviceRequestService.js'
@@ -15,6 +16,7 @@ const emptyOperator = {
   district: '',
   coverage_area: '',
   availability: 'offline',
+  vehicleId: '',
   vehicleMake: '',
   vehicleModel: '',
   vehiclePlate: '',
@@ -22,6 +24,7 @@ const emptyOperator = {
 
 function AdminOperatorsPage() {
   const [operators, setOperators] = useState([])
+  const [accounts, setAccounts] = useState([])
   const [currentTime, setCurrentTime] = useState(() => Date.now())
   const [form, setForm] = useState(emptyOperator)
   const [editingId, setEditingId] = useState('')
@@ -30,11 +33,31 @@ function AdminOperatorsPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  const loadOperators = useCallback(() => getAdminOperators(), [])
+  const loadOperators = useCallback(async () => {
+    const [nextOperators, nextAccounts] = await Promise.all([
+      getAdminOperators(),
+      getAdminOperatorAccounts(),
+    ])
+    return { operators: nextOperators, accounts: nextAccounts }
+  }, [])
+
+  const linkedUserIds = new Set(
+    operators
+      .filter((operator) => operator.user_id && operator.id !== editingId)
+      .map((operator) => operator.user_id),
+  )
+  const availableAccounts = accounts.filter(
+    (account) => !linkedUserIds.has(account.id),
+  )
+  const selectedAccountIsUnavailable =
+    form.user_id &&
+    !availableAccounts.some((account) => account.id === form.user_id)
 
   const refreshOperators = useCallback(async () => {
     try {
-      setOperators(await loadOperators())
+      const result = await loadOperators()
+      setOperators(result.operators)
+      setAccounts(result.accounts)
       setError('')
     } catch (loadError) {
       setError(
@@ -50,9 +73,10 @@ function AdminOperatorsPage() {
   useEffect(() => {
     let active = true
     loadOperators()
-      .then((nextOperators) => {
+      .then(({ operators: nextOperators, accounts: nextAccounts }) => {
         if (!active) return
         setOperators(nextOperators)
+        setAccounts(nextAccounts)
         setError('')
       })
       .catch((loadError) => {
@@ -107,6 +131,7 @@ function AdminOperatorsPage() {
       district: operator.district || '',
       coverage_area: operator.coverage_area || '',
       availability: operator.availability,
+      vehicleId: vehicle?.id || '',
       vehicleMake: vehicle?.make || '',
       vehicleModel: vehicle?.model || '',
       vehiclePlate: vehicle?.plate || '',
@@ -123,17 +148,21 @@ function AdminOperatorsPage() {
         ...form,
         id: editingId || undefined,
         user_id: form.user_id.trim() || null,
+        vehicleId: form.vehicleId || null,
       })
       setForm(emptyOperator)
       setEditingId('')
       setNotice('Los datos del operador se guardaron.')
       await refreshOperators()
     } catch (saveError) {
-      setError(
+      const message =
         saveError instanceof Error
           ? saveError.message
-          : 'No se pudo guardar el operador.',
-      )
+          : 'No se pudo guardar el operador.'
+      if (message.startsWith('El operador se guardó, pero')) {
+        await refreshOperators()
+      }
+      setError(message)
     } finally {
       setSaving(false)
     }
@@ -147,8 +176,8 @@ function AdminOperatorsPage() {
           Operadores
         </h1>
         <p className="mt-2 text-sm text-slate-600">
-          Registra conductores y vincula una cuenta de Auth para que compartan
-          GPS desde el portal de operador.
+          Registra el perfil operativo, vincula una cuenta existente de Auth y
+          asigna una grúa para habilitar el acceso a AppOperadores.
         </p>
       </div>
 
@@ -183,17 +212,46 @@ function AdminOperatorsPage() {
           </div>
           <Input label="Nombre completo" name="full_name" onChange={setForm} required value={form.full_name} />
           <Input label="Documento de identificación" name="identification_number" onChange={setForm} required value={form.identification_number} />
-          <Input label="Teléfono" name="phone" onChange={setForm} required type="tel" value={form.phone} />
-          <Input label="Correo" name="email" onChange={setForm} type="email" value={form.email} />
-          <Input
-            label="ID de usuario Supabase Auth (para acceso GPS)"
-            name="user_id"
-            onChange={setForm}
-            value={form.user_id}
-          />
+          <Input label="Teléfono" maxLength={30} minLength={7} name="phone" onChange={setForm} required type="tel" value={form.phone} />
+          <Input label="Correo de contacto (opcional)" name="email" onChange={setForm} type="email" value={form.email} />
+          <label className="block text-sm font-medium text-slate-700">
+            Cuenta existente de Supabase Auth
+            <select
+              className="auth-input"
+              disabled={loading || saving}
+              name="user_id"
+              onChange={(event) => {
+                const account = accounts.find(
+                  (item) => item.id === event.target.value,
+                )
+                setForm((current) => ({
+                  ...current,
+                  user_id: event.target.value,
+                  full_name: current.full_name || account?.full_name || '',
+                  phone: current.phone || account?.phone || '',
+                }))
+              }}
+              value={form.user_id}
+            >
+              <option value="">Sin vincular a AppOperadores</option>
+              {selectedAccountIsUnavailable && (
+                <option value={form.user_id}>
+                  Cuenta actualmente vinculada · {form.user_id.slice(0, 8)}
+                </option>
+              )}
+              {availableAccounts.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.full_name || 'Cuenta sin nombre'}
+                  {account.phone ? ` · ${account.phone}` : ''}
+                  {` · ${account.id.slice(0, 8)}`}
+                </option>
+              ))}
+            </select>
+          </label>
           <p className="-mt-2 text-xs leading-5 text-slate-500">
-            El usuario debe existir en Authentication. No se crea una cuenta
-            ni se asignan contraseñas desde esta pantalla.
+            Solo aparecen cuentas existentes. Esta pantalla no crea usuarios
+            ni contraseñas; una cuenta ya vinculada a otro operador no se puede
+            seleccionar.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <Input label="Provincia" name="province" onChange={setForm} required value={form.province} />
@@ -219,10 +277,14 @@ function AdminOperatorsPage() {
             </select>
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Input label="Marca de grúa" name="vehicleMake" onChange={setForm} value={form.vehicleMake} />
-            <Input label="Modelo de grúa" name="vehicleModel" onChange={setForm} value={form.vehicleModel} />
+            <Input label="Marca de grúa (opcional)" name="vehicleMake" onChange={setForm} value={form.vehicleMake} />
+            <Input label="Modelo de grúa (opcional)" name="vehicleModel" onChange={setForm} value={form.vehicleModel} />
           </div>
           <Input label="Placa de grúa" name="vehiclePlate" onChange={setForm} required value={form.vehiclePlate} />
+          <p className="-mt-2 text-xs leading-5 text-slate-500">
+            Cada placa es única. Una unidad asignada a otro operador no se
+            moverá automáticamente.
+          </p>
           <button
             className="min-h-11 w-full rounded-lg bg-blue-800 px-4 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-50"
             disabled={saving}
@@ -270,6 +332,15 @@ function AdminOperatorsPage() {
                               .join(' · '),
                           ).join(', ') || 'Grúa sin registrar'}
                         </p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {operator.user_id
+                            ? `Cuenta AppOperadores: ${
+                                accounts.find(
+                                  (account) => account.id === operator.user_id,
+                                )?.full_name || operator.user_id.slice(0, 8)
+                              }`
+                            : 'Sin cuenta vinculada a AppOperadores'}
+                        </p>
                         <p className="mt-2 text-xs text-slate-500">
                           {operator.availability === 'available' && stale
                             ? 'GPS desactualizado; no se asignará como disponible.'
@@ -298,6 +369,8 @@ function AdminOperatorsPage() {
 
 function Input({
   label,
+  maxLength = 120,
+  minLength,
   name,
   onChange,
   required = false,
@@ -309,7 +382,8 @@ function Input({
       {label}
       <input
         className="auth-input"
-        maxLength={120}
+        maxLength={maxLength}
+        minLength={minLength}
         name={name}
         onChange={(event) =>
           onChange((current) => ({ ...current, [name]: event.target.value }))
