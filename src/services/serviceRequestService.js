@@ -144,17 +144,22 @@ export async function getRequestOperatorLocation(serviceRequestId) {
   return data
 }
 
-export async function getAdminTowRequests() {
+export async function getAdminTowRequests({ includeAcceptance = true } = {}) {
   const client = getClient()
-  const fields =
-    'id, request_number, customer_id, customer_phone, vehicle_make, vehicle_model, vehicle_plate, pickup_province, pickup_district, pickup_address, pickup_latitude, pickup_longitude, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id, accepted_by, accepted_at, cancellation_reason, created_at, updated_at'
+  const fields = [
+    'id, request_number, customer_id, customer_phone, vehicle_make, vehicle_model, vehicle_plate, pickup_province, pickup_district, pickup_address, pickup_latitude, pickup_longitude, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id',
+    includeAcceptance ? 'accepted_by, accepted_at' : null,
+    'cancellation_reason, created_at, updated_at',
+  ]
+    .filter(Boolean)
+    .join(', ')
   let result = await client
     .from('service_requests')
     .select(fields)
     .order('created_at', { ascending: false })
     .limit(200)
 
-  if (isMissingAcceptanceFieldError(result.error)) {
+  if (includeAcceptance && isMissingAcceptanceFieldError(result.error)) {
     result = await client
       .from('service_requests')
       .select(
