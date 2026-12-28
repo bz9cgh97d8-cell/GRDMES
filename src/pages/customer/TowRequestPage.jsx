@@ -5,10 +5,7 @@ import Icon from '../../components/ui/Icon.jsx'
 import MapLibreMap from '../../components/maps/MapLibreMap.jsx'
 import useAuth from '../../contexts/useAuth.js'
 import openFreeMapProvider from '../../services/maps/openFreeMapProvider.js'
-import {
-  reverseGeocode,
-  searchLocations,
-} from '../../services/maps/reverseGeocode.js'
+import { reverseGeocode } from '../../services/maps/reverseGeocode.js'
 import {
   createTowRequest,
   getCustomerMemberships,
@@ -41,12 +38,6 @@ function TowRequestPage() {
     estimates: [],
     availableOperatorsCount: 0,
     trafficAvailable: false,
-    error: '',
-  })
-  const [destinationSearch, setDestinationSearch] = useState({
-    query: '',
-    status: 'idle',
-    results: [],
     error: '',
   })
   const pickupGeocodeRequest = useRef(0)
@@ -123,25 +114,18 @@ function TowRequestPage() {
     [],
   )
 
-  const setDestinationPoint = useCallback((coordinates, address = '') => {
+  const setDestinationPoint = useCallback((coordinates) => {
     setDestinationLocation(coordinates)
-    setForm((current) => ({ ...current, destinationAddress: address }))
+    setForm((current) => ({ ...current, destinationAddress: '' }))
     setSelectingDestination(false)
-    setLocationMessage(
-      address ? 'Destino encontrado y fijado.' : 'Destino fijado en el mapa.',
+    setLocationMessage('Destino fijado en el mapa.')
+    resolveAddress(
+      coordinates[1],
+      coordinates[0],
+      'destinationAddress',
+      destinationGeocodeRequest,
+      setDestinationAddressStatus,
     )
-    if (address) {
-      destinationGeocodeRequest.current += 1
-      setDestinationAddressStatus('Referencia completada desde el lugar buscado.')
-    } else {
-      resolveAddress(
-        coordinates[1],
-        coordinates[0],
-        'destinationAddress',
-        destinationGeocodeRequest,
-        setDestinationAddressStatus,
-      )
-    }
   }, [resolveAddress])
 
   const handleDestinationLocationSelect = useCallback((coordinates) => {
@@ -172,53 +156,6 @@ function TowRequestPage() {
       ...current,
       pickupProvince,
       pickupDistrict: pickupProvince === 'Panamá' ? 'Panamá' : 'Arraiján',
-    }))
-  }
-
-  function updateDestinationSearch(event) {
-    setDestinationSearch({
-      query: event.target.value,
-      status: 'idle',
-      results: [],
-      error: '',
-    })
-  }
-
-  async function searchDestination(event) {
-    event.preventDefault()
-    setDestinationSearch((current) => ({
-      ...current,
-      status: 'loading',
-      results: [],
-      error: '',
-    }))
-    try {
-      const results = await searchLocations(destinationSearch.query)
-      setDestinationSearch((current) => ({
-        ...current,
-        status: 'complete',
-        results,
-        error: '',
-      }))
-    } catch (error) {
-      setDestinationSearch((current) => ({
-        ...current,
-        status: 'error',
-        results: [],
-        error:
-          error instanceof Error
-            ? error.message
-            : 'No se pudo buscar este destino.',
-      }))
-    }
-  }
-
-  function selectDestinationResult(result) {
-    setDestinationPoint(result.coordinates, result.label)
-    setDestinationSearch((current) => ({
-      ...current,
-      status: 'idle',
-      results: [],
     }))
   }
 
@@ -581,86 +518,6 @@ function TowRequestPage() {
                   </div>
                 )}
               </div>
-              {pickupLocation && (
-                <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                  <label
-                    className="block text-sm font-semibold text-slate-800"
-                    htmlFor="destination-search"
-                  >
-                    Busca el destino por nombre o dirección
-                  </label>
-                  <form
-                    className="mt-2 flex flex-col gap-2 sm:flex-row"
-                    onSubmit={searchDestination}
-                  >
-                    <input
-                      autoComplete="street-address"
-                      className="auth-input mt-0 min-w-0 flex-1"
-                      id="destination-search"
-                      maxLength={120}
-                      onChange={updateDestinationSearch}
-                      placeholder="Ej. Albrook Mall, Panamá"
-                      value={destinationSearch.query}
-                    />
-                    <button
-                      className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-800 px-4 text-sm font-semibold text-white transition hover:bg-blue-900 disabled:cursor-wait disabled:opacity-60"
-                      disabled={destinationSearch.status === 'loading'}
-                      type="submit"
-                    >
-                      <Icon className="size-4" name="map-pin" />
-                      {destinationSearch.status === 'loading'
-                        ? 'Buscando...'
-                        : 'Buscar destino'}
-                    </button>
-                  </form>
-                  <p className="mt-2 text-xs leading-5 text-slate-500">
-                    Elige un resultado para fijarlo. También puedes arrastrar
-                    el marcador oscuro en el mapa para ajustar el punto exacto.
-                  </p>
-                  {destinationSearch.status === 'error' && (
-                    <p
-                      aria-live="polite"
-                      className="mt-2 text-sm text-red-700"
-                      role="alert"
-                    >
-                      {destinationSearch.error}
-                    </p>
-                  )}
-                  {destinationSearch.status === 'complete' &&
-                    destinationSearch.results.length === 0 && (
-                      <p
-                        aria-live="polite"
-                        className="mt-2 text-sm text-slate-600"
-                        role="status"
-                      >
-                        No se encontraron lugares. Prueba con otro nombre o
-                        dirección.
-                      </p>
-                    )}
-                  {destinationSearch.results.length > 0 && (
-                    <ul
-                      aria-label="Resultados de búsqueda de destinos"
-                      className="mt-3 divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-white"
-                    >
-                      {destinationSearch.results.map((result, index) => (
-                        <li key={`${result.coordinates.join(',')}-${index}`}>
-                          <button
-                            className="flex min-h-12 w-full items-center gap-3 px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-blue-50 hover:text-blue-900 focus-visible:bg-blue-50 focus-visible:outline-none"
-                            onClick={() => selectDestinationResult(result)}
-                            type="button"
-                          >
-                            <Icon
-                              className="size-4 shrink-0 text-blue-800"
-                              name="map-pin"
-                            />
-                            <span>{result.label}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
               <div className="mt-3 grid gap-3 sm:grid-cols-2 sm:gap-4">
                 <Field
                   label="Referencia de recogida (opcional)"

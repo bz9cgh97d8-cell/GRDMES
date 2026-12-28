@@ -52,51 +52,6 @@ async function fetchAddress(latitude, longitude) {
   return formatAddress(result.address) || result.name || result.display_name || ''
 }
 
-async function fetchLocationSearch(query) {
-  const params = new URLSearchParams({
-    addressdetails: '1',
-    'accept-language': 'es',
-    countrycodes: 'pa',
-    format: 'jsonv2',
-    limit: '5',
-    q: query,
-  })
-  const results = await fetchNominatim(
-    `https://nominatim.openstreetmap.org/search?${params.toString()}`,
-  )
-  return results
-    .filter(
-      (result) =>
-        Number.isFinite(Number(result.lat)) &&
-        Number.isFinite(Number(result.lon)),
-    )
-    .map((result) => ({
-      label:
-        formatAddress(result.address) ||
-        result.name ||
-        result.display_name ||
-        '',
-      coordinates: [Number(result.lon), Number(result.lat)],
-    }))
-    .filter((result) => result.label)
-}
-
-export function searchLocations(query) {
-  const normalizedQuery = typeof query === 'string' ? query.trim() : ''
-  if (normalizedQuery.length < 3 || normalizedQuery.length > 120) {
-    return Promise.reject(
-      new Error('Escribe un lugar de al menos 3 caracteres para buscar.'),
-    )
-  }
-
-  const request = requestQueue.then(() => fetchLocationSearch(normalizedQuery))
-  requestQueue = request.then(
-    () => undefined,
-    () => undefined,
-  )
-  return request
-}
-
 export function reverseGeocode(latitude, longitude) {
   if (
     !Number.isFinite(latitude) ||
