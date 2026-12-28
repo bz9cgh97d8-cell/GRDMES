@@ -842,10 +842,13 @@ function TowRequestPage() {
                           )}
                         </dl>
                         <p className="mt-3 text-xs leading-5 text-slate-600">
-                          La tarifa base cubre los dos recorridos por carretera
-                          (operador a recogida y recogida a destino). Se
-                          calcularán con OSRM cuando el operador tenga GPS
-                          reciente; fuera del polígono no se inventa un recargo.
+                          La tarifa y la cobertura se calculan automáticamente
+                          con la recogida y el destino; no hace falta que haya
+                          un operador activo. Los kilómetros reales de los dos
+                          recorridos se mostrarán con OSRM cuando el operador
+                          asignado comparta GPS reciente. Fuera del polígono se
+                          solicita una cotización adicional, sin inventar
+                          recargos.
                         </p>
                       </>
                     )}
