@@ -302,6 +302,41 @@ a {
   transform: translateX(3px);
 }
 
+@media (max-width: 639px) {
+  .auth-page-shell {
+    perspective: none;
+  }
+
+  .auth-flip-card,
+  .auth-flip-card--register {
+    transform: none;
+    transform-style: flat;
+    transition: none;
+  }
+
+  .auth-panel {
+    -webkit-backface-visibility: visible;
+    backface-visibility: visible;
+  }
+
+  .auth-panel-face--back {
+    transform: none;
+  }
+
+  .auth-panel-face[aria-hidden='true'] {
+    position: absolute;
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .auth-panel-face[aria-hidden='false'] {
+    position: relative;
+    visibility: visible;
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
