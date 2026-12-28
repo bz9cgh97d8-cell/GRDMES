@@ -40,6 +40,10 @@ const statusStyles = {
 const closedStatuses = new Set(['completed', 'finalized', 'cancelled'])
 const manuallyAssignableStatuses = new Set(['received', 'pending_assignment'])
 const operatorGpsMaxAgeMs = 2 * 60 * 1000
+const currencyFormatter = new Intl.NumberFormat('es-PA', {
+  style: 'currency',
+  currency: 'USD',
+})
 
 function isOperatorDispatchEligible(operator, now) {
   const lastSeenAt = new Date(operator.last_seen_at || '').getTime()
@@ -346,6 +350,14 @@ function AdminRequestsPage() {
                     <p className="mt-1 text-xs text-slate-500">
                       {new Date(request.created_at).toLocaleString('es-PA')}
                     </p>
+                    {request.quoted_total_amount != null && (
+                      <p className="mt-2 text-sm font-semibold text-slate-800">
+                        Tarifa estimada:{' '}
+                        {currencyFormatter.format(
+                          Number(request.quoted_total_amount),
+                        )}
+                      </p>
+                    )}
                     <div className="mt-4 grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
                       <p>
                         Vehículo:{' '}

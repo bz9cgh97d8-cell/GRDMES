@@ -23,6 +23,10 @@ const trackingStatuses = new Set([
   'operator_en_route',
   'operator_on_site',
 ])
+const currencyFormatter = new Intl.NumberFormat('es-PA', {
+  style: 'currency',
+  currency: 'USD',
+})
 const closedStatuses = new Set(['completed', 'finalized', 'cancelled'])
 
 const etaUnavailableMessages = {
@@ -267,6 +271,16 @@ function CustomerRequestStatusPage() {
                     Actualizado{' '}
                     {new Date(request.updated_at).toLocaleString('es-PA')}
                   </p>
+                  {request.quoted_total_amount != null && (
+                    <p className="mt-3 text-sm font-semibold text-slate-800">
+                      Tarifa estimada:{' '}
+                      {currencyFormatter.format(
+                        Number(request.quoted_total_amount),
+                      )}
+                      {Number(request.extra_distance_km) > 0 &&
+                        ` (incluye ${request.extra_distance_km} km adicionales)`}
+                    </p>
+                  )}
                 </div>
               </div>
             </section>

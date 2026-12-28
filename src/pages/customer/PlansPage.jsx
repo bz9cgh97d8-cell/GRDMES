@@ -122,6 +122,21 @@ function PlansPage() {
           <h2 className="text-xl font-semibold text-slate-950" id="rates-heading">
             Servicio particular
           </h2>
+          <article className="mt-4 rounded-2xl border border-blue-200 bg-blue-50/70 p-5">
+            <h3 className="font-semibold text-slate-950">
+              Tarifa base de grúa: USD 45.00
+            </h3>
+            <p className="mt-2 text-sm leading-6 text-slate-700">
+              Aplica dentro del área de referencia delimitada por Ancón al
+              oeste, La Cabima/Alcalde Díaz al norte, Tocumen al este y Juan
+              Díaz/Costa del Este al sur. Fuera de esa área se agregan USD 1.50
+              por cada kilómetro iniciado desde el límite más cercano.
+            </p>
+            <p className="mt-2 text-xs leading-5 text-slate-600">
+              La distancia adicional se estima en línea recta; los puntos de
+              referencia trazan un límite aproximado en el mapa.
+            </p>
+          </article>
           {loading ? (
             <div
               aria-label="Cargando tarifas"
@@ -142,7 +157,7 @@ function PlansPage() {
               ))}
             </div>
           ) : !error && catalog.rates.length === 0 ? (
-            <EmptyCatalog message="No hay tarifas activas publicadas todavía." />
+            <EmptyCatalog message="La tarifa particular se calcula automáticamente según el área y la ubicación que selecciones al solicitar el servicio." />
           ) : !error ? (
             <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white">
               <div className="grid grid-cols-[1fr_auto] gap-3 bg-slate-50 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500">

@@ -10,6 +10,11 @@ import {
 } from '../../services/serviceRequestService.js'
 import requestStatusLabels from './requestStatusLabels.js'
 
+const currencyFormatter = new Intl.NumberFormat('es-PA', {
+  style: 'currency',
+  currency: 'USD',
+})
+
 function CustomerRequestsPage() {
   const { session } = useAuth()
   const customerId = session.user.id
@@ -160,6 +165,14 @@ function CustomerRequestsPage() {
                     <p className="mt-1 text-xs text-slate-500">
                       {new Date(request.created_at).toLocaleString('es-PA')}
                     </p>
+                    {request.quoted_total_amount != null && (
+                      <p className="mt-2 text-sm font-medium text-slate-700">
+                        Tarifa estimada:{' '}
+                        {currencyFormatter.format(
+                          Number(request.quoted_total_amount),
+                        )}
+                      </p>
+                    )}
                   </div>
                   <span className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800">
                     <span className="size-2 rounded-full bg-blue-700" />

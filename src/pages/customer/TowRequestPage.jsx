@@ -10,9 +10,14 @@ import {
   createTowRequest,
   getCustomerMemberships,
   getNearbyOperatorEstimates,
+  getTowPriceQuote,
 } from '../../services/serviceRequestService.js'
 
 const initialCenter = [-79.5199, 8.9824]
+const currencyFormatter = new Intl.NumberFormat('es-PA', {
+  style: 'currency',
+  currency: 'USD',
+})
 const stepLabels = [
   'Vehículo y zona',
   'Ubicación',
@@ -29,6 +34,11 @@ function TowRequestPage() {
   const [membershipError, setMembershipError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
+  const [priceQuote, setPriceQuote] = useState({
+    status: 'idle',
+    data: null,
+    error: '',
+  })
   const [locationMessage, setLocationMessage] = useState('')
   const [pickupAddressStatus, setPickupAddressStatus] = useState('')
   const [destinationAddressStatus, setDestinationAddressStatus] = useState('')
@@ -42,6 +52,7 @@ function TowRequestPage() {
   })
   const pickupGeocodeRequest = useRef(0)
   const destinationGeocodeRequest = useRef(0)
+  const priceQuoteRequest = useRef(0)
   const [pickupLocation, setPickupLocation] = useState(null)
   const [destinationLocation, setDestinationLocation] = useState(null)
   const [selectingDestination, setSelectingDestination] = useState(false)
@@ -85,6 +96,28 @@ function TowRequestPage() {
       active = false
     }
   }, [loadMemberships])
+
+  async function loadPriceQuote(location) {
+    const requestId = ++priceQuoteRequest.current
+    setPriceQuote({ status: 'loading', data: null, error: '' })
+    try {
+      const data = await getTowPriceQuote(location)
+      if (requestId === priceQuoteRequest.current) {
+        setPriceQuote({ status: 'loaded', data, error: '' })
+      }
+    } catch (error) {
+      if (requestId === priceQuoteRequest.current) {
+        setPriceQuote({
+          status: 'error',
+          data: null,
+          error:
+            error instanceof Error
+              ? error.message
+              : 'No se pudo calcular la tarifa.',
+        })
+      }
+    }
+  }
 
   const resolveAddress = useCallback(
     (latitude, longitude, fieldName, requestRef, setStatus) => {
@@ -206,6 +239,11 @@ function TowRequestPage() {
     if (step === 2) {
       setStep(3)
       void loadNearbyOperators()
+      return
+    }
+    if (step === 3) {
+      setStep(stepLabels.length)
+      void loadPriceQuote(pickupLocation)
       return
     }
     setStep((current) => Math.min(current + 1, stepLabels.length))
@@ -749,6 +787,79 @@ function TowRequestPage() {
                 </dl>
               </div>
 
+              <section
+                aria-labelledby="tow-price-heading"
+                className="rounded-xl border border-blue-200 bg-blue-50/70 p-4"
+              >
+                <h3
+                  className="font-semibold text-slate-950"
+                  id="tow-price-heading"
+                >
+                  Tarifa particular estimada
+                </h3>
+                {priceQuote.status === 'loading' && (
+                  <p className="mt-2 text-sm text-slate-600" role="status">
+                    Calculando la tarifa para el punto de recogida...
+                  </p>
+                )}
+                {priceQuote.status === 'error' && (
+                  <div className="mt-2" role="alert">
+                    <p className="text-sm text-red-800">{priceQuote.error}</p>
+                    <button
+                      className="mt-2 text-sm font-semibold text-blue-800 underline"
+                      onClick={() => void loadPriceQuote(pickupLocation)}
+                      type="button"
+                    >
+                      Reintentar cálculo
+                    </button>
+                  </div>
+                )}
+                {priceQuote.status === 'loaded' && (
+                  <>
+                    <p className="mt-2 text-sm text-slate-700">
+                      {priceQuote.data.within_base_zone
+                        ? 'La recogida está dentro del área de tarifa base.'
+                        : `La recogida está fuera del área base: ${priceQuote.data.extra_distance_km} km adicionales desde el límite más cercano.`}
+                    </p>
+                    {form.membershipId ? (
+                      <p className="mt-3 text-xs leading-5 text-slate-600">
+                        Aplicarás una asistencia de tu membresía. La tarifa
+                        particular no se cobrará como tal; cualquier recargo
+                        adicional depende de las condiciones de tu plan.
+                      </p>
+                    ) : (
+                      <>
+                        <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
+                          <ReviewItem
+                            label="Tarifa base"
+                            value={currencyFormatter.format(
+                              priceQuote.data.base_amount,
+                            )}
+                          />
+                          <ReviewItem
+                            label={`Recargo (${priceQuote.data.extra_distance_km} km)`}
+                            value={currencyFormatter.format(
+                              priceQuote.data.distance_surcharge,
+                            )}
+                          />
+                          <ReviewItem
+                            label="Total estimado"
+                            value={currencyFormatter.format(
+                              priceQuote.data.total_amount,
+                            )}
+                          />
+                        </dl>
+                        <p className="mt-3 text-xs leading-5 text-slate-600">
+                          La tarifa base es $45.00. Fuera del área se cobran
+                          $1.50 por cada kilómetro iniciado, medido en línea
+                          recta desde el borde más cercano.
+                        </p>
+                      </>
+                    )}
+                  </>
+                )}
+              </section>
+
               <label className="block text-sm font-medium text-slate-700">
                 Usar asistencia de membresía
                 <select
@@ -819,7 +930,7 @@ function TowRequestPage() {
             ) : (
               <button
                 className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-blue-800 px-5 text-sm font-semibold text-white transition hover:bg-blue-900 disabled:cursor-not-allowed disabled:bg-slate-300 sm:w-auto sm:min-w-52"
-                disabled={submitting}
+                disabled={submitting || priceQuote.status !== 'loaded'}
                 type="submit"
               >
                 <Icon className="size-5" name="tow" />

@@ -78,6 +78,36 @@ export async function createTowRequest({
   return data
 }
 
+export async function getTowPriceQuote(pickupLocation) {
+  const client = getClient()
+  const { data, error } = await client
+    .rpc('calculate_tow_price', {
+      p_pickup_latitude: pickupLocation?.[1] ?? null,
+      p_pickup_longitude: pickupLocation?.[0] ?? null,
+    })
+    .single()
+
+  throwQueryError(error, 'No se pudo calcular la tarifa')
+  if (
+    !data ||
+    typeof data.within_base_zone !== 'boolean' ||
+    !Number.isInteger(Number(data.extra_distance_km)) ||
+    !Number.isFinite(Number(data.base_amount)) ||
+    !Number.isFinite(Number(data.distance_surcharge)) ||
+    !Number.isFinite(Number(data.total_amount))
+  ) {
+    throw new Error('La respuesta de la tarifa no tiene un formato válido.')
+  }
+
+  return {
+    ...data,
+    extra_distance_km: Number(data.extra_distance_km),
+    base_amount: Number(data.base_amount),
+    distance_surcharge: Number(data.distance_surcharge),
+    total_amount: Number(data.total_amount),
+  }
+}
+
 export async function getNearbyOperatorEstimates(pickupLocation) {
   const client = getClient()
   const { data, error } = await client.functions.invoke('nearby-operators', {
@@ -105,7 +135,7 @@ export async function getCustomerTowRequests(customerId) {
   const { data, error } = await client
     .from('service_requests')
     .select(
-      'id, request_number, vehicle_make, vehicle_model, vehicle_plate, customer_phone, pickup_latitude, pickup_longitude, pickup_address, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id, created_at, updated_at',
+      'id, request_number, vehicle_make, vehicle_model, vehicle_plate, customer_phone, pickup_latitude, pickup_longitude, pickup_address, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id, quoted_base_amount, extra_distance_km, distance_surcharge_amount, quoted_total_amount, quote_currency, created_at, updated_at',
     )
     .eq('customer_id', customerId)
     .order('created_at', { ascending: false })
@@ -120,7 +150,7 @@ export async function getCustomerTowRequest(customerId, requestId) {
   const { data, error } = await client
     .from('service_requests')
     .select(
-      'id, request_number, status, assigned_operator_id, created_at, updated_at',
+      'id, request_number, status, assigned_operator_id, quoted_base_amount, extra_distance_km, distance_surcharge_amount, quoted_total_amount, quote_currency, created_at, updated_at',
     )
     .eq('customer_id', customerId)
     .eq('id', requestId)
@@ -147,7 +177,7 @@ export async function getRequestOperatorLocation(serviceRequestId) {
 export async function getAdminTowRequests({ includeAcceptance = true } = {}) {
   const client = getClient()
   const fields = [
-    'id, request_number, customer_id, customer_phone, vehicle_make, vehicle_model, vehicle_plate, pickup_province, pickup_district, pickup_address, pickup_latitude, pickup_longitude, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id',
+    'id, request_number, customer_id, customer_phone, vehicle_make, vehicle_model, vehicle_plate, pickup_province, pickup_district, pickup_address, pickup_latitude, pickup_longitude, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id, quoted_base_amount, extra_distance_km, distance_surcharge_amount, quoted_total_amount, quote_currency',
     includeAcceptance ? 'accepted_by, accepted_at' : null,
     'cancellation_reason, created_at, updated_at',
   ]
@@ -163,7 +193,7 @@ export async function getAdminTowRequests({ includeAcceptance = true } = {}) {
     result = await client
       .from('service_requests')
       .select(
-        'id, request_number, customer_id, customer_phone, vehicle_make, vehicle_model, vehicle_plate, pickup_province, pickup_district, pickup_address, pickup_latitude, pickup_longitude, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id, cancellation_reason, created_at, updated_at',
+        'id, request_number, customer_id, customer_phone, vehicle_make, vehicle_model, vehicle_plate, pickup_province, pickup_district, pickup_address, pickup_latitude, pickup_longitude, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id, quoted_base_amount, extra_distance_km, distance_surcharge_amount, quoted_total_amount, quote_currency, cancellation_reason, created_at, updated_at',
       )
       .order('created_at', { ascending: false })
       .limit(200)

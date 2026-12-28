@@ -20,3 +20,13 @@ estimates require the `TOMTOM_ROUTING_API_KEY` Edge Function secret. Configure
 it in Supabase, never in a `VITE_` variable or the browser. Without that secret,
 the page only shows straight-line distance and clearly marks the ETA as
 unavailable.
+
+## Tow pricing
+
+The migration `20261227180000_tow_distance_pricing.sql` calculates and stores
+the quote in Supabase when a request is created. It applies a USD 45.00 base
+price inside an approximate service-area polygon using OSM reference points
+for Ancon/Balboa, La Cabima, Tocumen, and Juan Diaz. Outside the polygon, each
+started kilometer from the nearest edge adds USD 1.50. The distance is
+straight-line, not road distance. Apply this migration before deploying the
+frontend that requests quotes.
