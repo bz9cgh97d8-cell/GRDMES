@@ -10,6 +10,7 @@ import {
 } from '../../services/authService.js'
 
 function CustomerAuthPage({ mode }) {
+  const isRegister = mode === 'register'
   const { authError, configError, isConfigured, loading, session } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
@@ -70,23 +71,80 @@ function CustomerAuthPage({ mode }) {
           <BrandLogo />
         </Link>
 
-        <AuthPanelFace
-          authError={authError}
-          authLocationState={location.state}
-          configError={configError}
-          email={email}
-          formError={formError}
-          fullName={fullName}
-          isConfigured={isConfigured}
-          mode={mode}
-          onEmailChange={setEmail}
-          onFullNameChange={setFullName}
-          onPasswordChange={setPassword}
-          onSubmit={handleSubmit}
-          password={password}
-          submitting={submitting}
-          successMessage={successMessage}
-        />
+        <div className="auth-card-shell rounded-2xl border border-slate-200/90 bg-white p-6 sm:p-8">
+          <Link
+            className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition hover:text-blue-800"
+            to="/"
+          >
+            <Icon className="size-4" name="arrow-left" />
+            Volver al portal
+          </Link>
+
+          <nav
+            aria-label="Acceso de clientes"
+            className="auth-mode-switch mt-7"
+          >
+            <span
+              aria-hidden="true"
+              className={`auth-mode-switch__indicator ${isRegister ? 'auth-mode-switch__indicator--register' : ''}`}
+            />
+            <Link
+              aria-current={!isRegister ? 'page' : undefined}
+              className={`auth-mode-switch__link ${!isRegister ? 'auth-mode-switch__link--active' : ''}`}
+              state={location.state}
+              to="/acceso"
+            >
+              Iniciar sesión
+            </Link>
+            <Link
+              aria-current={isRegister ? 'page' : undefined}
+              className={`auth-mode-switch__link ${isRegister ? 'auth-mode-switch__link--active' : ''}`}
+              state={location.state}
+              to="/registro"
+            >
+              Crear cuenta
+            </Link>
+          </nav>
+
+          <div
+            className={`auth-flip-card mt-8 ${isRegister ? 'auth-flip-card--register' : ''}`}
+          >
+            <AuthPanelFace
+              authError={authError}
+              configError={configError}
+              email={email}
+              formError={formError}
+              fullName={fullName}
+              isActive={!isRegister}
+              isConfigured={isConfigured}
+              mode="login"
+              onEmailChange={setEmail}
+              onFullNameChange={setFullName}
+              onPasswordChange={setPassword}
+              onSubmit={handleSubmit}
+              password={password}
+              submitting={submitting}
+              successMessage={successMessage}
+            />
+            <AuthPanelFace
+              authError={authError}
+              configError={configError}
+              email={email}
+              formError={formError}
+              fullName={fullName}
+              isActive={isRegister}
+              isConfigured={isConfigured}
+              mode="register"
+              onEmailChange={setEmail}
+              onFullNameChange={setFullName}
+              onPasswordChange={setPassword}
+              onSubmit={handleSubmit}
+              password={password}
+              submitting={submitting}
+              successMessage={successMessage}
+            />
+          </div>
+        </div>
       </div>
     </main>
   )
@@ -94,11 +152,11 @@ function CustomerAuthPage({ mode }) {
 
 function AuthPanelFace({
   authError,
-  authLocationState,
   configError,
   email,
   formError,
   fullName,
+  isActive,
   isConfigured,
   mode,
   onEmailChange,
@@ -113,43 +171,11 @@ function AuthPanelFace({
 
   return (
     <section
-      className="auth-panel auth-panel-face rounded-2xl border border-slate-200/90 bg-white p-6 sm:p-8"
+      aria-hidden={!isActive}
+      className={`auth-panel auth-panel-face ${isRegister ? 'auth-panel-face--back' : ''}`}
+      inert={!isActive}
     >
-      <Link
-        className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition hover:text-blue-800"
-        to="/"
-      >
-        <Icon className="size-4" name="arrow-left" />
-        Volver al portal
-      </Link>
-
-      <nav
-        aria-label="Acceso de clientes"
-        className="auth-mode-switch mt-7"
-      >
-        <span
-          aria-hidden="true"
-          className={`auth-mode-switch__indicator ${isRegister ? 'auth-mode-switch__indicator--register' : ''}`}
-        />
-        <Link
-          aria-current={!isRegister ? 'page' : undefined}
-          className={`auth-mode-switch__link ${!isRegister ? 'auth-mode-switch__link--active' : ''}`}
-          state={authLocationState}
-          to="/acceso"
-        >
-          Iniciar sesión
-        </Link>
-        <Link
-          aria-current={isRegister ? 'page' : undefined}
-          className={`auth-mode-switch__link ${isRegister ? 'auth-mode-switch__link--active' : ''}`}
-          state={authLocationState}
-          to="/registro"
-        >
-          Crear cuenta
-        </Link>
-      </nav>
-
-      <p className="section-eyebrow mt-8">
+      <p className="section-eyebrow">
         {isRegister ? 'Crear cuenta' : 'Área de clientes'}
       </p>
       <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">
