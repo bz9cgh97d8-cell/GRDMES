@@ -60,16 +60,22 @@ VALUES (
 );
 
 ALTER TABLE public.service_requests
-  ADD COLUMN pickup_within_coverage boolean,
-  ADD COLUMN destination_within_coverage boolean,
-  ADD COLUMN requires_additional_quote boolean NOT NULL DEFAULT false,
-  ADD COLUMN quote_status text NOT NULL DEFAULT 'not_calculated'
+  ADD COLUMN IF NOT EXISTS pickup_within_coverage boolean,
+  ADD COLUMN IF NOT EXISTS destination_within_coverage boolean,
+  ADD COLUMN IF NOT EXISTS requires_additional_quote boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS quote_status text NOT NULL DEFAULT 'not_calculated'
     CHECK (quote_status IN (
       'not_calculated',
       'base_fixed',
       'quote_required',
       'membership_covered'
-    ));
+    )),
+  ADD COLUMN IF NOT EXISTS quoted_base_amount numeric(10, 2)
+    CHECK (quoted_base_amount IS NULL OR quoted_base_amount >= 0),
+  ADD COLUMN IF NOT EXISTS quoted_total_amount numeric(10, 2)
+    CHECK (quoted_total_amount IS NULL OR quoted_total_amount >= 0),
+  ADD COLUMN IF NOT EXISTS quote_currency text NOT NULL DEFAULT 'USD'
+    CHECK (quote_currency = 'USD');
 
 CREATE TABLE public.service_request_routes (
   service_request_id uuid PRIMARY KEY
