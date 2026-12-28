@@ -138,8 +138,15 @@ function CustomerHomePage() {
                 conductores de Ciudad de Panamá y Panamá Oeste.
               </p>
               <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-                <a
+                <Link
                   className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-blue-800 px-6 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800"
+                  to="/dashboard/solicitar"
+                >
+                  Solicitar grúa
+                  <Icon name="arrow-right" />
+                </Link>
+                <a
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-6 text-sm font-semibold text-slate-800 transition hover:border-slate-400 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800"
                   href="#servicios"
                 >
                   Conocer el servicio

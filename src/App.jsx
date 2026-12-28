@@ -237,6 +237,7 @@ function ProtectedCustomerDashboard() {
 
 function ProtectedCustomerPage({ Page }) {
   const { authError, loading, session } = useAuth()
+  const location = useLocation()
 
   if (loading) {
     return <RouteLoadingPage message="Verificando tu cuenta..." />
@@ -249,7 +250,17 @@ function ProtectedCustomerPage({ Page }) {
     )
   }
   if (!session) {
-    return <Navigate replace to="/acceso" />
+    return (
+      <Navigate
+        replace
+        state={
+          location.pathname === '/dashboard/solicitar'
+            ? { returnTo: location.pathname }
+            : undefined
+        }
+        to="/acceso"
+      />
+    )
   }
 
   return (

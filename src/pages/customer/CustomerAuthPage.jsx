@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import BrandLogo from '../../components/brand/BrandLogo.jsx'
 import Icon from '../../components/ui/Icon.jsx'
 import useAuth from '../../contexts/useAuth.js'
@@ -12,7 +12,12 @@ import {
 function CustomerAuthPage({ mode }) {
   const isRegister = mode === 'register'
   const { authError, configError, isConfigured, loading, session } = useAuth()
+  const location = useLocation()
   const navigate = useNavigate()
+  const redirectPath =
+    location.state?.returnTo === '/dashboard/solicitar'
+      ? location.state.returnTo
+      : '/dashboard'
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -25,7 +30,7 @@ function CustomerAuthPage({ mode }) {
   }
 
   if (session) {
-    return <Navigate replace to="/dashboard" />
+    return <Navigate replace to={redirectPath} />
   }
 
   async function handleSubmit(event, registering) {
@@ -38,7 +43,7 @@ function CustomerAuthPage({ mode }) {
       if (registering) {
         const result = await registerCustomer({ email, fullName, password })
         if (result.session) {
-          navigate('/dashboard', { replace: true })
+          navigate(redirectPath, { replace: true })
         } else {
           setSuccessMessage(
             'Tu cuenta se creó. Revisa tu correo para confirmar la dirección antes de iniciar sesión.',
@@ -46,7 +51,7 @@ function CustomerAuthPage({ mode }) {
         }
       } else {
         await signInCustomer({ email, password })
-        navigate('/dashboard', { replace: true })
+        navigate(redirectPath, { replace: true })
       }
     } catch (error) {
       setFormError(getAuthErrorMessage(error))
@@ -71,6 +76,7 @@ function CustomerAuthPage({ mode }) {
         >
           <AuthPanelFace
             authError={authError}
+            authLocationState={location.state}
             configError={configError}
             email={email}
             formError={formError}
@@ -88,6 +94,7 @@ function CustomerAuthPage({ mode }) {
           />
           <AuthPanelFace
             authError={authError}
+            authLocationState={location.state}
             configError={configError}
             email={email}
             formError={formError}
@@ -111,6 +118,7 @@ function CustomerAuthPage({ mode }) {
 
 function AuthPanelFace({
   authError,
+  authLocationState,
   configError,
   email,
   formError,
@@ -154,6 +162,7 @@ function AuthPanelFace({
         <Link
           aria-current={!isRegister ? 'page' : undefined}
           className={`auth-mode-switch__link ${!isRegister ? 'auth-mode-switch__link--active' : ''}`}
+          state={authLocationState}
           tabIndex={isActive ? undefined : -1}
           to="/acceso"
         >
@@ -162,6 +171,7 @@ function AuthPanelFace({
         <Link
           aria-current={isRegister ? 'page' : undefined}
           className={`auth-mode-switch__link ${isRegister ? 'auth-mode-switch__link--active' : ''}`}
+          state={authLocationState}
           tabIndex={isActive ? undefined : -1}
           to="/registro"
         >
