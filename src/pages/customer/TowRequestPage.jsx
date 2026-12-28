@@ -97,11 +97,16 @@ function TowRequestPage() {
     }
   }, [loadMemberships])
 
-  async function loadPriceQuote(location) {
+  async function loadPriceQuote() {
     const requestId = ++priceQuoteRequest.current
     setPriceQuote({ status: 'loading', data: null, error: '' })
     try {
-      const data = await getTowPriceQuote(location)
+      const data = await getTowPriceQuote({
+        destinationLocation,
+        pickupLocation,
+        pickupDistrict: form.pickupDistrict,
+        pickupProvince: form.pickupProvince,
+      })
       if (requestId === priceQuoteRequest.current) {
         setPriceQuote({ status: 'loaded', data, error: '' })
       }
@@ -243,7 +248,7 @@ function TowRequestPage() {
     }
     if (step === 3) {
       setStep(stepLabels.length)
-      void loadPriceQuote(pickupLocation)
+      void loadPriceQuote()
       return
     }
     setStep((current) => Math.min(current + 1, stepLabels.length))
@@ -614,16 +619,16 @@ function TowRequestPage() {
                   Operadores cercanos
                 </h2>
                 <p className="mt-2 text-sm leading-6 text-slate-600">
-                  Al confirmar, el sistema asignará automáticamente la
-                  asistencia al operador disponible más cercano y la enviará a
-                  su panel.
+                  Al confirmar, el servidor asignará la asistencia según las
+                  reglas actuales de disponibilidad y despacho.
                 </p>
                 {operatorSearch.availableOperatorsCount >
                   operatorSearch.estimates.length && (
                   <p className="mt-2 text-xs text-slate-500">
                     Mostrando {operatorSearch.estimates.length} de{' '}
                     {operatorSearch.availableOperatorsCount} operadores
-                    disponibles, ordenados por cercanía.
+                    disponibles; las distancias visibles provienen de rutas
+                    OSRM.
                   </p>
                 )}
               </div>
@@ -690,11 +695,6 @@ function TowRequestPage() {
                         <h3 className="font-semibold text-slate-950">
                           {estimate.label}
                         </h3>
-                        {index === 0 && (
-                          <span className="rounded-full bg-blue-800 px-2.5 py-1 text-xs font-semibold text-white">
-                            Asignación automática
-                          </span>
-                        )}
                       </div>
                       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-700">
                         <span className="inline-flex items-center gap-2">
@@ -702,10 +702,9 @@ function TowRequestPage() {
                             className="size-4 text-blue-800"
                             name="map-pin"
                           />
-                          {estimate.distanceKm} km
-                          {estimate.distanceType === 'straight_line'
-                            ? ' en línea recta'
-                            : ' por carretera'}
+                          {estimate.status === 'available'
+                            ? `${estimate.distanceKm} km por carretera`
+                            : 'Ruta vial no disponible'}
                         </span>
                         <span className="inline-flex items-center gap-2">
                           <Icon
@@ -713,30 +712,22 @@ function TowRequestPage() {
                             name="clock"
                           />
                           {estimate.etaMinutes
-                            ? `Llegada aprox. en ${estimate.etaMinutes} min`
+                            ? `${estimate.etaMinutes} min estimados por OSRM`
                             : 'Tiempo de llegada no disponible'}
                         </span>
                       </div>
-                      {estimate.etaMinutes &&
-                        estimate.distanceType === 'road' && (
-                          <p className="mt-2 text-xs leading-5 text-slate-500">
-                            ETA calculada con tráfico actual.
-                            {estimate.trafficDelaySeconds > 0 &&
-                              ` El tráfico añade aprox. ${Math.ceil(estimate.trafficDelaySeconds / 60)} min.`}
-                          </p>
-                        )}
                     </article>
                   ))}
                 </div>
               )}
 
               {operatorSearch.estimates.some(
-                (estimate) => estimate.distanceType === 'straight_line',
+                (estimate) => estimate.status === 'unavailable',
               ) && (
                 <p className="text-xs leading-5 text-slate-500">
-                  La distancia en línea recta no representa la ruta por
-                  carretera. El ETA con tráfico aparecerá cuando el servicio de
-                  rutas esté disponible; no se muestran tiempos inventados.
+                  OSRM no entregó una ruta vial para todos los operadores. No
+                  se muestran distancias sustitutas; la asignación continuará
+                  según las reglas actuales del servidor.
                 </p>
               )}
             </section>
@@ -799,7 +790,7 @@ function TowRequestPage() {
                 </h3>
                 {priceQuote.status === 'loading' && (
                   <p className="mt-2 text-sm text-slate-600" role="status">
-                    Calculando la tarifa para el punto de recogida...
+                    Verificando recogida y destino contra el polígono de cobertura...
                   </p>
                 )}
                 {priceQuote.status === 'error' && (
@@ -807,7 +798,7 @@ function TowRequestPage() {
                     <p className="text-sm text-red-800">{priceQuote.error}</p>
                     <button
                       className="mt-2 text-sm font-semibold text-blue-800 underline"
-                      onClick={() => void loadPriceQuote(pickupLocation)}
+                      onClick={() => void loadPriceQuote()}
                       type="button"
                     >
                       Reintentar cálculo
@@ -817,42 +808,44 @@ function TowRequestPage() {
                 {priceQuote.status === 'loaded' && (
                   <>
                     <p className="mt-2 text-sm text-slate-700">
-                      {priceQuote.data.within_base_zone
-                        ? 'La recogida está dentro del área de tarifa base.'
-                        : `La recogida está fuera del área base: ${priceQuote.data.extra_distance_km} km adicionales desde el límite más cercano.`}
+                      {priceQuote.data.requires_additional_quote
+                        ? 'La recogida o el destino está fuera del polígono de cobertura. El servicio requiere una cotización adicional antes de confirmar el precio final.'
+                        : 'La recogida y el destino están dentro del polígono de cobertura.'}
                     </p>
                     {form.membershipId ? (
                       <p className="mt-3 text-xs leading-5 text-slate-600">
-                        Aplicarás una asistencia de tu membresía. La tarifa
-                        particular no se cobrará como tal; cualquier recargo
-                        adicional depende de las condiciones de tu plan.
+                        Aplicarás una asistencia de tu membresía. Si algún
+                        punto queda fuera del polígono, la cotización adicional
+                        se confirmará por separado.
                       </p>
                     ) : (
                       <>
-                        <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
+                        <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
                           <ReviewItem
                             label="Tarifa base"
                             value={currencyFormatter.format(
                               priceQuote.data.base_amount,
                             )}
                           />
-                          <ReviewItem
-                            label={`Recargo (${priceQuote.data.extra_distance_km} km)`}
-                            value={currencyFormatter.format(
-                              priceQuote.data.distance_surcharge,
-                            )}
-                          />
-                          <ReviewItem
-                            label="Total estimado"
-                            value={currencyFormatter.format(
-                              priceQuote.data.total_amount,
-                            )}
-                          />
+                          {priceQuote.data.requires_additional_quote ? (
+                            <ReviewItem
+                              label="Precio final"
+                              value="Pendiente de cotización"
+                            />
+                          ) : (
+                            <ReviewItem
+                              label="Total fijo"
+                              value={currencyFormatter.format(
+                                priceQuote.data.base_amount,
+                              )}
+                            />
+                          )}
                         </dl>
                         <p className="mt-3 text-xs leading-5 text-slate-600">
-                          La tarifa base es $45.00. Fuera del área se cobran
-                          $1.50 por cada kilómetro iniciado, medido en línea
-                          recta desde el borde más cercano.
+                          La tarifa base cubre los dos recorridos por carretera
+                          (operador a recogida y recogida a destino). Se
+                          calcularán con OSRM cuando el operador tenga GPS
+                          reciente; fuera del polígono no se inventa un recargo.
                         </p>
                       </>
                     )}

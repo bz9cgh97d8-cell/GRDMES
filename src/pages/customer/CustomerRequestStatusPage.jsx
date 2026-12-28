@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import CustomerPortalHeader from '../../components/customer/CustomerPortalHeader.jsx'
 import Icon from '../../components/ui/Icon.jsx'
@@ -33,30 +33,27 @@ const etaUnavailableMessages = {
   operator_not_assigned: 'El operador todavía no ha sido asignado.',
   pickup_location_missing:
     'La solicitud no tiene una ubicación de recogida registrada.',
+  destination_location_missing:
+    'La solicitud no tiene una ubicación de destino registrada.',
   operator_location_missing: 'Esperando la primera ubicación GPS del operador.',
   operator_location_stale:
-    'La ubicación GPS del operador está desactualizada; se actualizará la estimación cuando vuelva a compartirla.',
+    'La ubicación GPS del operador está desactualizada; se mostrará la ruta cuando vuelva a compartirla.',
+  operator_location_invalid:
+    'El operador aún no ha compartido una coordenada GPS válida.',
   provider_unconfigured:
-    'La estimación por carretera y tráfico en vivo aún no está configurada. No mostraremos una distancia o un tiempo inventados.',
+    'El endpoint OSRM privado todavía no está configurado. No se enviará tu ubicación a un servicio público.',
   routing_provider_error:
-    'No se pudo consultar el tráfico y la ruta en este momento. Se volverá a intentar.',
-  route_not_found: 'No se encontró una ruta vial para esta asistencia.',
+    'OSRM no pudo calcular los recorridos en este momento. Se volverá a intentar.',
+  route_not_found: 'OSRM no encontró uno de los recorridos por carretera.',
   service_not_active: 'La asistencia ya no está activa.',
 }
 
-function getTrafficMessage(delaySeconds) {
-  if (typeof delaySeconds !== 'number') {
-    return 'El proveedor no reportó demora de tráfico para esta ruta; la duración puede variar.'
-  }
-  if (delaySeconds >= 60) {
-    return `El tráfico actual añade aproximadamente ${Math.ceil(
-      delaySeconds / 60,
-    )} min a la ruta.`
-  }
-  if (delaySeconds > 0) {
-    return 'El proveedor estima menos de un minuto de demora por tráfico.'
-  }
-  return 'El proveedor no detecta demora adicional por tráfico en esta ruta.'
+function formatRouteDistance(distanceMeters) {
+  return `${(distanceMeters / 1000).toFixed(1)} km`
+}
+
+function formatRouteDuration(durationSeconds) {
+  return `${Math.ceil(durationSeconds / 60)} min`
 }
 
 function CustomerRequestStatusPage() {
@@ -218,12 +215,76 @@ function CustomerRequestStatusPage() {
   const observedAt = operatorLocation
     ? new Date(operatorLocation.observed_at).getTime()
     : 0
-  const visibleOperatorLocation =
-    operatorLocation &&
-    currentTime - observedAt >= 0 &&
-    currentTime - observedAt < 2 * 60 * 1000
-      ? [operatorLocation.longitude, operatorLocation.latitude]
-      : null
+  const visibleOperatorLocation = useMemo(
+    () =>
+      operatorLocation &&
+      currentTime - observedAt >= 0 &&
+      currentTime - observedAt < 2 * 60 * 1000
+        ? [operatorLocation.longitude, operatorLocation.latitude]
+        : null,
+    [currentTime, observedAt, operatorLocation],
+  )
+  const routeLegs = useMemo(
+    () =>
+      eta?.status === 'available'
+        ? [
+            {
+              id: 'operator-to-pickup',
+              coordinates:
+                eta.legs.operatorToPickup.geometry.coordinates,
+            },
+            {
+              id: 'pickup-to-destination',
+              coordinates:
+                eta.legs.pickupToDestination.geometry.coordinates,
+            },
+          ]
+        : [],
+    [eta],
+  )
+  const routeFitCoordinates = useMemo(
+    () =>
+      routeLegs.length
+        ? routeLegs.flatMap((leg) => leg.coordinates)
+        : [],
+    [routeLegs],
+  )
+  const routeMarkers = useMemo(() => {
+    if (eta?.status === 'available') {
+      return [
+        {
+          id: 'operator-location',
+          label: 'Ubicación GPS del operador',
+          coordinates: eta.operatorCoordinates,
+          color: '#15803d',
+          icon: 'tow',
+        },
+        {
+          id: 'pickup-location',
+          label: 'Punto de recogida',
+          coordinates: eta.pickupCoordinates,
+          color: '#981b2b',
+        },
+        {
+          id: 'destination-location',
+          label: 'Destino final',
+          coordinates: eta.destinationCoordinates,
+          color: '#334155',
+        },
+      ]
+    }
+    return visibleOperatorLocation
+      ? [
+          {
+            id: 'operator-location',
+            label: 'Ubicación GPS del operador',
+            coordinates: visibleOperatorLocation,
+            color: '#15803d',
+            icon: 'tow',
+          },
+        ]
+      : []
+  }, [eta, visibleOperatorLocation])
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -271,16 +332,30 @@ function CustomerRequestStatusPage() {
                     Actualizado{' '}
                     {new Date(request.updated_at).toLocaleString('es-PA')}
                   </p>
-                  {request.quoted_total_amount != null && (
+                  {request.requires_additional_quote ? (
                     <p className="mt-3 text-sm font-semibold text-slate-800">
-                      Tarifa estimada:{' '}
+                      Fuera de cobertura · cotización adicional pendiente
+                    </p>
+                  ) : request.quoted_total_amount != null ? (
+                    <p className="mt-3 text-sm font-semibold text-slate-800">
+                      Tarifa fija:{' '}
                       {currencyFormatter.format(
                         Number(request.quoted_total_amount),
                       )}
-                      {Number(request.extra_distance_km) > 0 &&
-                        ` (incluye ${request.extra_distance_km} km adicionales)`}
                     </p>
-                  )}
+                  ) : request.quote_status === 'membership_covered' ? (
+                    <p className="mt-3 text-sm font-semibold text-slate-800">
+                      Asistencia cubierta por membresía
+                    </p>
+                  ) : null}
+                  {request.requires_additional_quote &&
+                    request.quoted_base_amount != null && (
+                      <p className="mt-1 text-xs text-slate-600">
+                        Tarifa base: {currencyFormatter.format(
+                          Number(request.quoted_base_amount),
+                        )} · el precio final requiere confirmación.
+                      </p>
+                    )}
                 </div>
               </div>
             </section>
@@ -288,12 +363,12 @@ function CustomerRequestStatusPage() {
             {!trackingRequestId && (
               <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
                 <h2 className="font-semibold text-slate-950">
-                  Distancia y llegada estimada del operador
+                  Recorridos por carretera
                 </h2>
                 <p className="mt-2 text-sm leading-6 text-slate-600">
                   {closedStatuses.has(request.status)
-                    ? 'La asistencia está cerrada y ya no tiene una llegada estimada activa.'
-                    : 'Cuando se asigne una grúa y comparta su ubicación GPS reciente, verás aquí la distancia por carretera y el tiempo estimado con el tráfico actual.'}
+                    ? 'La asistencia está cerrada y ya no tiene recorridos activos.'
+                    : 'Cuando se asigne una grúa y comparta GPS reciente, OSRM calculará los dos recorridos reales por carretera.'}
                 </p>
               </section>
             )}
@@ -302,7 +377,7 @@ function CustomerRequestStatusPage() {
               <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
                 <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
                   <h2 className="font-semibold text-slate-950">
-                    Distancia y llegada estimada
+                    Recorridos por carretera
                   </h2>
                   {currentEtaState?.error ? (
                     <p className="mt-2 text-sm text-red-700">
@@ -312,24 +387,33 @@ function CustomerRequestStatusPage() {
                     <>
                       <div className="mt-4 grid gap-4 sm:grid-cols-3">
                         <EtaMetric
-                          label="Distancia por carretera"
-                          value={`${eta.distanceKm.toFixed(1)} km`}
+                          label="Operador → recogida"
+                          value={`${formatRouteDistance(
+                            eta.legs.operatorToPickup.distanceMeters,
+                          )} · ${formatRouteDuration(
+                            eta.legs.operatorToPickup.durationSeconds,
+                          )}`}
                         />
                         <EtaMetric
-                          label="Tiempo estimado"
-                          value={`${eta.etaMinutes} min`}
+                          label="Recogida → destino"
+                          value={`${formatRouteDistance(
+                            eta.legs.pickupToDestination.distanceMeters,
+                          )} · ${formatRouteDuration(
+                            eta.legs.pickupToDestination.durationSeconds,
+                          )}`}
                         />
                         <EtaMetric
-                          label="Llegada aproximada"
-                          value={new Date(eta.estimatedArrivalAt).toLocaleTimeString(
-                            'es-PA',
-                            { hour: '2-digit', minute: '2-digit' },
-                          )}
+                          label="Distancia total"
+                          value={`${formatRouteDistance(
+                            eta.totalDistanceMeters,
+                          )} · ${formatRouteDuration(
+                            eta.totalDurationSeconds,
+                          )}`}
                         />
                       </div>
                       <p className="mt-3 text-xs leading-5 text-slate-600">
-                        {getTrafficMessage(eta.trafficDelaySeconds)} Puede variar
-                        por cambios en la vía.
+                        Rutas reales consultadas a OSRM. Las duraciones no
+                        incluyen información de tráfico en vivo.
                       </p>
                       <p className="mt-1 text-xs text-slate-500">
                         GPS del operador actualizado{' '}
@@ -338,13 +422,13 @@ function CustomerRequestStatusPage() {
                         )}
                       </p>
                       <p className="mt-1 text-xs text-slate-500">
-                        Ruta y tráfico: TomTom.
+                        Ruta y kilómetros compartidos desde el backend OSRM.
                       </p>
                     </>
                   ) : (
                     <p className="mt-2 text-sm text-slate-600">
                       {etaUnavailableMessages[eta?.reason] ||
-                        'Calculando ruta y condiciones de tráfico...'}
+                        'Calculando los recorridos por carretera...'}
                     </p>
                   )}
                 </div>
@@ -352,14 +436,33 @@ function CustomerRequestStatusPage() {
                 <h2 className="mt-5 font-semibold text-slate-950">
                   Ubicación del operador
                 </h2>
-                {operatorLocationError ? (
+                {eta?.status === 'available' ? (
+                  <>
+                    <p className="mt-2 text-sm text-emerald-800">
+                      GPS del operador actualizado{' '}
+                      {new Date(
+                        eta.operatorLocationObservedAt,
+                      ).toLocaleTimeString('es-PA')}
+                    </p>
+                    <div className="mt-4 h-72 overflow-hidden rounded-xl border border-slate-200">
+                      <MapLibreMap
+                        center={eta.operatorCoordinates}
+                        fitCoordinates={routeFitCoordinates}
+                        markers={routeMarkers}
+                        routeLegs={routeLegs}
+                        provider={openFreeMapProvider}
+                        zoom={14}
+                      />
+                    </div>
+                  </>
+                ) : operatorLocationError ? (
                   <p className="mt-3 text-sm text-red-700">
                     {operatorLocationError}
                   </p>
                 ) : visibleOperatorLocation ? (
                   <>
                     <p className="mt-2 text-sm text-emerald-800">
-                      Posición autorizada actualizada{' '}
+                      GPS del operador actualizado{' '}
                       {new Date(operatorLocation.observed_at).toLocaleTimeString(
                         'es-PA',
                       )}
@@ -367,7 +470,9 @@ function CustomerRequestStatusPage() {
                     <div className="mt-4 h-72 overflow-hidden rounded-xl border border-slate-200">
                       <MapLibreMap
                         center={visibleOperatorLocation}
-                        marker={visibleOperatorLocation}
+                        fitCoordinates={routeFitCoordinates}
+                        markers={routeMarkers}
+                        routeLegs={routeLegs}
                         provider={openFreeMapProvider}
                         zoom={14}
                       />

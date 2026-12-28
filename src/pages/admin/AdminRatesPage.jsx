@@ -5,9 +5,7 @@ import {
 } from '../../services/serviceRequestService.js'
 
 const emptyRate = {
-  province: 'Panamá',
-  district: '',
-  price: '',
+  price: '45.00',
   is_active: false,
   effective_from: new Date().toISOString().slice(0, 16),
   effective_until: '',
@@ -69,8 +67,6 @@ function AdminRatesPage() {
   function editRate(rate) {
     setEditingId(rate.id)
     setForm({
-      province: rate.province || '',
-      district: rate.district || '',
       price: String(rate.price),
       is_active: rate.is_active,
       effective_from: new Date(rate.effective_from).toISOString().slice(0, 16),
@@ -88,6 +84,8 @@ function AdminRatesPage() {
     try {
       await saveServiceRate({
         ...form,
+        province: null,
+        district: null,
         id: editingId || undefined,
         price: Number(form.price),
         effective_from: new Date(form.effective_from).toISOString(),
@@ -114,11 +112,13 @@ function AdminRatesPage() {
     <div>
       <p className="section-eyebrow">Configuración comercial</p>
       <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">
-        Tarifas de grúa
+        Tarifa base de grúa
       </h1>
       <p className="mt-2 text-sm text-slate-600">
-        Solo los precios que configures y publiques aquí aparecerán a los
-        clientes. Crear una tarifa no activa cobros.
+        La tarifa general predeterminada es USD 45.00 e incluye ambos
+        recorridos por carretera dentro del polígono. Las zonas fuera de
+        cobertura requieren cotización adicional, no un recargo automático
+        por kilómetro. La misma tarifa base aplica a todos los distritos.
       </p>
       {error && <Alert message={error} />}
       {notice && <p className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{notice}</p>}
@@ -128,9 +128,7 @@ function AdminRatesPage() {
           <h2 className="font-semibold text-slate-950">
             {editingId ? 'Editar tarifa' : 'Nueva tarifa'}
           </h2>
-          <Input label="Provincia (vacío = todas)" name="province" onChange={setForm} value={form.province} />
-          <Input label="Distrito (vacío = todos)" name="district" onChange={setForm} value={form.district} />
-          <Input label="Precio en PAB" name="price" onChange={setForm} required step="0.01" type="number" value={form.price} />
+          <Input label="Precio en USD" name="price" onChange={setForm} required step="0.01" type="number" value={form.price} />
           <Input label="Vigente desde" name="effective_from" onChange={setForm} required type="datetime-local" value={form.effective_from} />
           <Input label="Vigente hasta (opcional)" name="effective_until" onChange={setForm} type="datetime-local" value={form.effective_until} />
           <label className="flex items-center gap-2 text-sm text-slate-700">
@@ -148,7 +146,7 @@ function AdminRatesPage() {
             <p className="text-sm text-slate-500">Cargando tarifas...</p>
           ) : rates.length === 0 ? (
             <p className="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-500">
-              No hay tarifas configuradas. No se aplican precios de ejemplo.
+              No hay tarifas configuradas. El servicio usará la tarifa base de USD 45.00.
             </p>
           ) : (
             <div className="space-y-3">
@@ -156,7 +154,7 @@ function AdminRatesPage() {
                 <article className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4" key={rate.id}>
                   <div>
                     <p className="font-semibold text-slate-900">
-                      {[rate.district, rate.province].filter(Boolean).join(', ') || 'Tarifa general'}
+                      Tarifa general
                     </p>
                     <p className="mt-1 text-sm text-slate-600">
                       {rate.currency} {Number(rate.price).toFixed(2)} · {rate.is_active ? 'Publicada' : 'Inactiva'}

@@ -1,4 +1,9 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import {
+  getOsrmDrivingRoute,
+  OsrmRoutingError,
+  type OsrmCoordinate,
+} from '../_shared/osrm.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -23,15 +28,6 @@ type Candidate = {
   current_latitude: number
   current_longitude: number
   last_seen_at: string
-}
-
-type RouteEstimate = {
-  distanceKm: number
-  distanceType: 'road' | 'straight_line'
-  etaMinutes: number | null
-  travelTimeSeconds: number | null
-  trafficDelaySeconds: number | null
-  estimatedArrivalAt: string | null
 }
 
 function jsonResponse(body: Record<string, unknown>, status = 200) {
@@ -76,70 +72,35 @@ function distanceMeters(
   return 6_371_000 * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value))
 }
 
-async function calculateRoute(
+async function estimateRoadRoute(
   operator: Candidate,
-  pickupLatitude: number,
-  pickupLongitude: number,
-  routingApiKey: string,
-): Promise<RouteEstimate | null> {
-  const routeCoordinates = [
-    `${operator.current_latitude},${operator.current_longitude}`,
-    `${pickupLatitude},${pickupLongitude}`,
-  ].join(':')
-  const routeUrl = new URL(
-    `https://api.tomtom.com/routing/1/calculateRoute/${routeCoordinates}/json`,
-  )
-  routeUrl.searchParams.set('traffic', 'true')
-  routeUrl.searchParams.set('routeType', 'fastest')
-  routeUrl.searchParams.set('departAt', 'now')
-  routeUrl.searchParams.set('computeTravelTimeFor', 'all')
-  routeUrl.searchParams.set('key', routingApiKey)
-
+  pickup: OsrmCoordinate,
+) {
   try {
-    const response = await fetch(routeUrl, {
-      signal: AbortSignal.timeout(10_000),
-    })
-    if (!response.ok) {
-      console.error('El proveedor de rutas rechazó una consulta', response.status)
-      return null
-    }
-
-    const routeData = await response.json()
-    const summary = routeData.routes?.[0]?.summary
-    const distance = summary?.lengthInMeters
-    const travelTime = summary?.travelTimeInSeconds
-    const trafficDelay = summary?.trafficDelayInSeconds
-
-    if (
-      typeof distance !== 'number' ||
-      typeof travelTime !== 'number' ||
-      !Number.isFinite(distance) ||
-      !Number.isFinite(travelTime) ||
-      distance <= 0 ||
-      travelTime <= 0
-    ) {
-      return null
-    }
-
+    const route = await getOsrmDrivingRoute(
+      {
+        latitude: operator.current_latitude,
+        longitude: operator.current_longitude,
+      },
+      pickup,
+    )
     return {
-      distanceKm: Math.round((distance / 1000) * 10) / 10,
-      distanceType: 'road',
-      etaMinutes: Math.max(1, Math.ceil(travelTime / 60)),
-      travelTimeSeconds: travelTime,
-      trafficDelaySeconds:
-        typeof trafficDelay === 'number' &&
-        Number.isFinite(trafficDelay) &&
-        trafficDelay >= 0
-          ? trafficDelay
-          : null,
-      estimatedArrivalAt: new Date(Date.now() + travelTime * 1000).toISOString(),
+      status: 'available',
+      distanceKm: Math.round((route.distanceMeters / 1000) * 10) / 10,
+      etaMinutes: Math.max(1, Math.ceil(route.durationSeconds / 60)),
+      travelTimeSeconds: route.durationSeconds,
     }
   } catch (error) {
     console.error(
-      'Falló una consulta de ruta y tráfico',
-      error instanceof Error ? error.message : 'Error desconocido',
+      'No se pudo estimar la ruta vial de un operador',
+      error instanceof OsrmRoutingError ? error.reason : 'routing_provider_error',
     )
-    return null
+    return {
+      status: 'unavailable',
+      distanceKm: null,
+      etaMinutes: null,
+      travelTimeSeconds: null,
+    }
   }
 }
 
@@ -164,11 +125,7 @@ Deno.serve(async (request) => {
   }
   const latitude = isRecord(body) ? body.latitude : null
   const longitude = isRecord(body) ? body.longitude : null
-  if (
-    typeof latitude !== 'number' ||
-    typeof longitude !== 'number' ||
-    !isCoordinatePair(latitude, longitude)
-  ) {
+  if (!isCoordinatePair(latitude, longitude)) {
     return jsonResponse({ error: 'La ubicación de recogida no es válida' }, 400)
   }
 
@@ -184,7 +141,8 @@ Deno.serve(async (request) => {
     global: { headers: { Authorization: authorization } },
     auth: { persistSession: false, autoRefreshToken: false },
   })
-  const { data: authData, error: authError } = await customerClient.auth.getUser()
+  const { data: authData, error: authError } =
+    await customerClient.auth.getUser()
   if (authError || !authData.user) {
     return jsonResponse({ error: 'La sesión ya no es válida' }, 401)
   }
@@ -218,7 +176,9 @@ Deno.serve(async (request) => {
   }
 
   const busyOperatorIds = new Set(
-    activeRequestsResult.data.map((serviceRequest) => serviceRequest.assigned_operator_id),
+    activeRequestsResult.data.map(
+      (serviceRequest) => serviceRequest.assigned_operator_id,
+    ),
   )
   const eligibleOperators = (operatorsResult.data as Candidate[])
     .filter((operator) => {
@@ -257,43 +217,17 @@ Deno.serve(async (request) => {
     })
   }
 
-  const routingApiKey = Deno.env.get('TOMTOM_ROUTING_API_KEY')
+  const pickup: OsrmCoordinate = { latitude, longitude }
   const estimates = await Promise.all(
-    candidates.map(async (operator, index) => {
-      const routeEstimate = routingApiKey
-        ? await calculateRoute(operator, latitude, longitude, routingApiKey)
-        : null
-      const straightLineDistance = Math.round(
-        (distanceMeters(
-          latitude,
-          longitude,
-          operator.current_latitude,
-          operator.current_longitude,
-        ) /
-          1000) *
-          10,
-      ) / 10
-
-      return {
-        label: index === 0 ? 'Operador más cercano' : `Operador cercano ${index + 1}`,
-        ...(routeEstimate || {
-          distanceKm: straightLineDistance,
-          distanceType: 'straight_line' as const,
-          etaMinutes: null,
-          travelTimeSeconds: null,
-          trafficDelaySeconds: null,
-          estimatedArrivalAt: null,
-        }),
-      }
-    }),
+    candidates.map(async (operator, index) => ({
+      label: `Operador candidato ${index + 1}`,
+      ...(await estimateRoadRoute(operator, pickup)),
+    })),
   )
 
   return jsonResponse({
     status: 'available',
-    trafficAvailable: estimates.some(
-      (estimate) => estimate.distanceType === 'road' && estimate.etaMinutes !== null,
-    ),
-    reason: routingApiKey ? null : 'provider_unconfigured',
+    trafficAvailable: false,
     availableOperatorsCount,
     estimates,
     computedAt: new Date().toISOString(),

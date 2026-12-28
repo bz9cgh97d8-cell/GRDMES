@@ -13,8 +13,46 @@ setWorkerUrl(mapLibreWorkerUrl)
 
 const emptyMarkers = []
 const emptyCoordinates = []
+const emptyRouteLegs = []
 const defaultMarkerColor = '#981b2b'
 const markerSvgNamespace = 'http://www.w3.org/2000/svg'
+const routeSourceId = 'service-route-legs'
+const coverageSourceId = 'service-coverage-polygon'
+
+function getRouteFeatureCollection(routeLegs) {
+  return {
+    type: 'FeatureCollection',
+    features: routeLegs
+      .filter(
+        (leg) =>
+          Array.isArray(leg.coordinates) && leg.coordinates.length >= 2,
+      )
+      .map((leg) => ({
+        type: 'Feature',
+        properties: { id: leg.id },
+        geometry: { type: 'LineString', coordinates: leg.coordinates },
+      })),
+  }
+}
+
+function getCoverageFeatureCollection(coveragePolygon) {
+  const ring = coveragePolygon?.coordinates?.[0]
+  return {
+    type: 'FeatureCollection',
+    features:
+      coveragePolygon?.type === 'Polygon' &&
+      Array.isArray(ring) &&
+      ring.length >= 4
+        ? [
+            {
+              type: 'Feature',
+              properties: {},
+              geometry: coveragePolygon,
+            },
+          ]
+        : [],
+  }
+}
 
 function updateMarkerElement(element, item) {
   const isTowMarker = item.icon === 'tow'
@@ -75,6 +113,8 @@ function MapLibreMap({
   fitCoordinates = emptyCoordinates,
   marker,
   markers = emptyMarkers,
+  routeLegs = emptyRouteLegs,
+  coveragePolygon = null,
   onMarkerSelect,
   onMarkerDragEnd,
   onLocationSelect,
@@ -141,6 +181,57 @@ function MapLibreMap({
       'top-right',
     )
     map.on('load', () => {
+      map.addSource(routeSourceId, {
+        type: 'geojson',
+        data: getRouteFeatureCollection(emptyRouteLegs),
+      })
+      map.addLayer({
+        id: 'route-operator-to-pickup',
+        type: 'line',
+        source: routeSourceId,
+        filter: ['==', ['get', 'id'], 'operator-to-pickup'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#1d4ed8',
+          'line-width': 5,
+          'line-opacity': 0.9,
+        },
+      })
+      map.addLayer({
+        id: 'route-pickup-to-destination',
+        type: 'line',
+        source: routeSourceId,
+        filter: ['==', ['get', 'id'], 'pickup-to-destination'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#059669',
+          'line-width': 5,
+          'line-opacity': 0.9,
+        },
+      })
+      map.addSource(coverageSourceId, {
+        type: 'geojson',
+        data: getCoverageFeatureCollection(null),
+      })
+      map.addLayer({
+        id: 'service-coverage-fill',
+        type: 'fill',
+        source: coverageSourceId,
+        paint: {
+          'fill-color': '#2563eb',
+          'fill-opacity': 0.1,
+        },
+      })
+      map.addLayer({
+        id: 'service-coverage-outline',
+        type: 'line',
+        source: coverageSourceId,
+        paint: {
+          'line-color': '#1d4ed8',
+          'line-width': 2,
+          'line-dasharray': [2, 1],
+        },
+      })
       setLoaded(true)
       setMapError('')
     })
@@ -164,6 +255,19 @@ function MapLibreMap({
       mapRef.current = null
     }
   }, [provider.styleUrl])
+
+  useEffect(() => {
+    if (!loaded || !mapRef.current) return
+
+    const routeSource = mapRef.current.getSource(routeSourceId)
+    if (routeSource) {
+      routeSource.setData(getRouteFeatureCollection(routeLegs))
+    }
+    const coverageSource = mapRef.current.getSource(coverageSourceId)
+    if (coverageSource) {
+      coverageSource.setData(getCoverageFeatureCollection(coveragePolygon))
+    }
+  }, [coveragePolygon, loaded, routeLegs])
 
   useEffect(() => {
     if (!mapRef.current) return

@@ -52,6 +52,9 @@ const AdminMembershipsPage = lazy(
   () => import('./pages/admin/AdminMembershipsPage.jsx'),
 )
 const AdminRatesPage = lazy(() => import('./pages/admin/AdminRatesPage.jsx'))
+const AdminCoveragePage = lazy(
+  () => import('./pages/admin/AdminCoveragePage.jsx'),
+)
 const AdminPaymentsPage = lazy(
   () => import('./pages/admin/AdminPaymentsPage.jsx'),
 )
@@ -165,6 +168,14 @@ function App() {
                 element={
                   <Suspense fallback={<RouteLoadingPage />}>
                     <AdminRatesPage />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="cobertura"
+                element={
+                  <Suspense fallback={<RouteLoadingPage />}>
+                    <AdminCoveragePage />
                   </Suspense>
                 }
               />

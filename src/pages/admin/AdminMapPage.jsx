@@ -6,6 +6,7 @@ import openFreeMapProvider from '../../services/maps/openFreeMapProvider.js'
 import {
   getAdminOperators,
   getAdminTowRequests,
+  getOperatorEta,
   subscribeToAdminOperatorLocations,
   subscribeToAdminTowRequests,
 } from '../../services/serviceRequestService.js'
@@ -39,6 +40,11 @@ function AdminMapPage() {
   const [operators, setOperators] = useState([])
   const [requests, setRequests] = useState([])
   const [selectedOperatorId, setSelectedOperatorId] = useState('')
+  const [routeState, setRouteState] = useState({
+    requestId: null,
+    data: null,
+    error: '',
+  })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [realtimeStatus, setRealtimeStatus] = useState({
@@ -170,9 +176,16 @@ function AdminMapPage() {
     operatorActiveStatuses.has(request.status),
   )
 
-  const mapMarkers = useMemo(
-    () =>
-      locatedOperators.map((operator) => {
+  const selectedOperator = locatedOperators.find(
+    (operator) => operator.id === selectedOperatorId,
+  )
+  const selectedRequests = activeRequests.filter(
+    (request) => request.assigned_operator_id === selectedOperatorId,
+  )
+  const selectedRequest = selectedRequests[0] || null
+
+  const mapMarkers = [
+    ...locatedOperators.map((operator) => {
         const fresh = isOperatorLocationFresh(operator, currentTime)
         const availabilityLabel =
           operator.availability === 'available' ? 'Disponible' : 'En asistencia'
@@ -190,15 +203,97 @@ function AdminMapPage() {
           coordinates: [operator.current_longitude, operator.current_latitude],
         }
       }),
-    [currentTime, locatedOperators],
+    ...(selectedRequest &&
+    Number.isFinite(selectedRequest.pickup_longitude) &&
+    Number.isFinite(selectedRequest.pickup_latitude)
+      ? [
+            {
+              id: 'selected-request-pickup',
+              label: 'Recogida de la solicitud seleccionada',
+              color: '#981b2b',
+              coordinates: [
+                selectedRequest.pickup_longitude,
+                selectedRequest.pickup_latitude,
+              ],
+            },
+            ...(Number.isFinite(selectedRequest.destination_longitude) &&
+            Number.isFinite(selectedRequest.destination_latitude)
+              ? [
+                  {
+                    id: 'selected-request-destination',
+                    label: 'Destino de la solicitud seleccionada',
+                    color: '#334155',
+                    coordinates: [
+                      selectedRequest.destination_longitude,
+                      selectedRequest.destination_latitude,
+                    ],
+                  },
+                ]
+              : []),
+        ]
+      : []),
+  ]
+
+  const selectedRequestId = selectedRequest?.id ?? null
+  useEffect(() => {
+    if (!selectedRequestId) return undefined
+
+    let active = true
+    const refreshRoute = () => {
+      getOperatorEta(selectedRequestId)
+        .then((data) => {
+          if (active) {
+            setRouteState({
+              requestId: selectedRequestId,
+              data,
+              error: '',
+            })
+          }
+        })
+        .catch((routeError) => {
+          if (active) {
+            setRouteState({
+              requestId: selectedRequestId,
+              data: null,
+              error:
+                routeError instanceof Error
+                  ? routeError.message
+                  : 'No se pudo consultar la ruta OSRM.',
+            })
+          }
+        })
+    }
+    refreshRoute()
+    const interval = window.setInterval(refreshRoute, 30000)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+    }
+  }, [selectedRequestId])
+
+  const routeResult =
+    routeState.requestId === selectedRequest?.id
+      ? routeState.data
+      : null
+  const routeLegs = useMemo(
+    () =>
+      routeResult?.status === 'available'
+        ? [
+            {
+              id: 'operator-to-pickup',
+              coordinates:
+                routeResult.legs.operatorToPickup.geometry.coordinates,
+            },
+            {
+              id: 'pickup-to-destination',
+              coordinates:
+                routeResult.legs.pickupToDestination.geometry.coordinates,
+            },
+          ]
+        : [],
+    [routeResult],
   )
 
-  const selectedOperator = locatedOperators.find(
-    (operator) => operator.id === selectedOperatorId,
-  )
-  const selectedRequests = activeRequests.filter(
-    (request) => request.assigned_operator_id === selectedOperatorId,
-  )
   const availableCount = freshOperators.filter(
     (operator) => operator.availability === 'available',
   ).length
@@ -262,19 +357,32 @@ function AdminMapPage() {
           <div className="h-[min(68vh,720px)] min-h-[430px]">
             <MapLibreMap
               center={
-                selectedOperator
+                routeResult?.status === 'available'
+                  ? routeResult.operatorCoordinates
+                  : selectedOperator
                   ? [
                       selectedOperator.current_longitude,
                       selectedOperator.current_latitude,
                     ]
                   : initialCenter
               }
+              fitCoordinates={
+                routeResult?.status === 'available'
+                  ? [
+                      ...routeResult.legs.operatorToPickup.geometry
+                        .coordinates,
+                      ...routeResult.legs.pickupToDestination.geometry
+                        .coordinates,
+                    ]
+                  : []
+              }
               markers={mapMarkers}
               onMarkerSelect={(markerId) =>
                 setSelectedOperatorId(markerId.replace('operator:', ''))
               }
               provider={openFreeMapProvider}
-              zoom={selectedOperator ? 14 : 10}
+              routeLegs={routeLegs}
+              zoom={selectedOperator || routeResult?.status === 'available' ? 14 : 10}
             />
           </div>
           <p className="px-1 pt-3 text-xs leading-5 text-slate-500">
@@ -419,6 +527,12 @@ function AdminMapPage() {
                               latitude={request.destination_latitude}
                               longitude={request.destination_longitude}
                             />
+                            <p className="text-xs text-slate-600">
+                              Cobertura:{' '}
+                              {request.requires_additional_quote
+                                ? 'cotización adicional pendiente'
+                                : 'dentro del polígono'}
+                            </p>
                           </div>
                         ))}
                       </div>
@@ -426,6 +540,55 @@ function AdminMapPage() {
                       <p className="mt-2 text-sm text-slate-600">
                         No hay una asistencia activa asignada a este operador.
                       </p>
+                    )}
+                    {selectedRequest && (
+                      <div className="mt-4 border-t border-slate-200 pt-4">
+                        <h3 className="font-semibold text-slate-900">
+                          Recorridos OSRM · {selectedRequest.request_number}
+                        </h3>
+                        {routeState.error ? (
+                          <p className="mt-2 text-sm text-red-700">
+                            {routeState.error}
+                          </p>
+                        ) : routeResult?.status === 'available' ? (
+                          <div className="mt-2 space-y-2 text-sm text-slate-700">
+                            <p>
+                              Operador → recogida:{' '}
+                              {(routeResult.legs.operatorToPickup.distanceMeters /
+                                1000).toFixed(1)}{' '}
+                              km ·{' '}
+                              {Math.ceil(
+                                routeResult.legs.operatorToPickup.durationSeconds /
+                                  60,
+                              )}{' '}
+                              min
+                            </p>
+                            <p>
+                              Recogida → destino:{' '}
+                              {(routeResult.legs.pickupToDestination.distanceMeters /
+                                1000).toFixed(1)}{' '}
+                              km ·{' '}
+                              {Math.ceil(
+                                routeResult.legs.pickupToDestination.durationSeconds /
+                                  60,
+                              )}{' '}
+                              min
+                            </p>
+                            <p className="font-semibold">
+                              Total:{' '}
+                              {(routeResult.totalDistanceMeters / 1000).toFixed(1)}{' '}
+                              km ·{' '}
+                              {Math.ceil(routeResult.totalDurationSeconds / 60)} min
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="mt-2 text-sm text-slate-600">
+                            {routeResult?.reason
+                              ? 'Ruta no disponible: no se mostrará una distancia aproximada.'
+                              : 'Consultando los recorridos; se requiere GPS reciente del operador.'}
+                          </p>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}

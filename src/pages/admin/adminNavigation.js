@@ -53,7 +53,15 @@ const adminNavigation = [
     title: 'Tarifas de grúa',
     icon: 'dollar',
     description:
-      'Configura las tarifas publicadas de grúa. No se establecen precios predeterminados.',
+      'Configura la tarifa base única de USD 45.00.',
+  },
+  {
+    path: '/admin/cobertura',
+    label: 'Cobertura',
+    title: 'Polígono de cobertura',
+    icon: 'map',
+    description:
+      'Define en el mapa el polígono GPS que determina si una solicitud necesita cotización adicional.',
   },
   {
     path: '/admin/reportes',

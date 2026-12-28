@@ -10,6 +10,11 @@ function PlansPage() {
   const [catalog, setCatalog] = useState({ plans: [], rates: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const generalRate = catalog.rates.find(
+    (rate) => !rate.province && !rate.district,
+  )
+  const baseAmount = generalRate ? Number(generalRate.price) : 45
+  const baseCurrency = generalRate?.currency || 'USD'
 
   useEffect(() => {
     let active = true
@@ -124,17 +129,18 @@ function PlansPage() {
           </h2>
           <article className="mt-4 rounded-2xl border border-blue-200 bg-blue-50/70 p-5">
             <h3 className="font-semibold text-slate-950">
-              Tarifa base de grúa: USD 45.00
+              Tarifa base de grúa: {baseCurrency} {baseAmount.toFixed(2)}
             </h3>
             <p className="mt-2 text-sm leading-6 text-slate-700">
-              Aplica dentro del área de referencia delimitada por Ancón al
-              oeste, La Cabima/Alcalde Díaz al norte, Tocumen al este y Juan
-              Díaz/Costa del Este al sur. Fuera de esa área se agregan USD 1.50
-              por cada kilómetro iniciado desde el límite más cercano.
+              Cubre los dos recorridos reales por carretera (operador a
+              recogida y recogida a destino) cuando ambos puntos están dentro
+              del polígono configurable de cobertura. Los puntos de referencia
+              son Ancón al oeste, La Cabima/Alcalde Díaz al norte, Tocumen al
+              este y Juan Díaz/Costa del Este al sur.
             </p>
             <p className="mt-2 text-xs leading-5 text-slate-600">
-              La distancia adicional se estima en línea recta; los puntos de
-              referencia trazan un límite aproximado en el mapa.
+              Si la recogida o el destino está fuera del polígono, se solicitará
+              una cotización adicional antes de confirmar el precio final.
             </p>
           </article>
           {loading ? (

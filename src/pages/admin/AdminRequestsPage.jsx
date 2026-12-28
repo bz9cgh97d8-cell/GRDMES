@@ -350,13 +350,43 @@ function AdminRequestsPage() {
                     <p className="mt-1 text-xs text-slate-500">
                       {new Date(request.created_at).toLocaleString('es-PA')}
                     </p>
-                    {request.quoted_total_amount != null && (
+                    {request.requires_additional_quote ? (
                       <p className="mt-2 text-sm font-semibold text-slate-800">
-                        Tarifa estimada:{' '}
+                        Fuera de cobertura · cotización adicional pendiente
+                      </p>
+                    ) : request.quoted_total_amount != null ? (
+                      <p className="mt-2 text-sm font-semibold text-slate-800">
+                        Tarifa fija:{' '}
                         {currencyFormatter.format(
                           Number(request.quoted_total_amount),
                         )}
                       </p>
+                    ) : request.quote_status === 'membership_covered' ? (
+                      <p className="mt-2 text-sm font-semibold text-slate-800">
+                        Asistencia cubierta por membresía
+                      </p>
+                    ) : null}
+                    {request.requires_additional_quote &&
+                      request.quoted_base_amount != null && (
+                        <p className="mt-1 text-xs text-slate-600">
+                          Tarifa base: {currencyFormatter.format(
+                            Number(request.quoted_base_amount),
+                          )}. Precio final pendiente de cotización.
+                        </p>
+                      )}
+                    {request.pickup_within_coverage !== null &&
+                      request.destination_within_coverage !== null && (
+                        <p className="mt-1 text-xs text-slate-500">
+                          Recogida:{' '}
+                          {request.pickup_within_coverage
+                            ? 'dentro'
+                            : 'fuera'}{' '}
+                          · Destino:{' '}
+                          {request.destination_within_coverage
+                            ? 'dentro'
+                            : 'fuera'}{' '}
+                          del polígono
+                        </p>
                     )}
                     <div className="mt-4 grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
                       <p>

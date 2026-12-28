@@ -78,33 +78,39 @@ export async function createTowRequest({
   return data
 }
 
-export async function getTowPriceQuote(pickupLocation) {
+export async function getTowPriceQuote({
+  destinationLocation,
+  pickupLocation,
+  pickupDistrict,
+  pickupProvince,
+}) {
   const client = getClient()
   const { data, error } = await client
     .rpc('calculate_tow_price', {
+      p_destination_latitude: destinationLocation?.[1] ?? null,
+      p_destination_longitude: destinationLocation?.[0] ?? null,
       p_pickup_latitude: pickupLocation?.[1] ?? null,
       p_pickup_longitude: pickupLocation?.[0] ?? null,
+      p_province: pickupProvince,
+      p_district: pickupDistrict,
     })
     .single()
 
   throwQueryError(error, 'No se pudo calcular la tarifa')
   if (
     !data ||
-    typeof data.within_base_zone !== 'boolean' ||
-    !Number.isInteger(Number(data.extra_distance_km)) ||
+    typeof data.pickup_within_coverage !== 'boolean' ||
+    typeof data.destination_within_coverage !== 'boolean' ||
+    typeof data.requires_additional_quote !== 'boolean' ||
     !Number.isFinite(Number(data.base_amount)) ||
-    !Number.isFinite(Number(data.distance_surcharge)) ||
-    !Number.isFinite(Number(data.total_amount))
+    data.currency !== 'USD'
   ) {
     throw new Error('La respuesta de la tarifa no tiene un formato válido.')
   }
 
   return {
     ...data,
-    extra_distance_km: Number(data.extra_distance_km),
     base_amount: Number(data.base_amount),
-    distance_surcharge: Number(data.distance_surcharge),
-    total_amount: Number(data.total_amount),
   }
 }
 
@@ -135,7 +141,7 @@ export async function getCustomerTowRequests(customerId) {
   const { data, error } = await client
     .from('service_requests')
     .select(
-      'id, request_number, vehicle_make, vehicle_model, vehicle_plate, customer_phone, pickup_latitude, pickup_longitude, pickup_address, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id, quoted_base_amount, extra_distance_km, distance_surcharge_amount, quoted_total_amount, quote_currency, created_at, updated_at',
+      'id, request_number, vehicle_make, vehicle_model, vehicle_plate, customer_phone, pickup_latitude, pickup_longitude, pickup_address, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id, pickup_within_coverage, destination_within_coverage, requires_additional_quote, quote_status, quoted_base_amount, quoted_total_amount, quote_currency, created_at, updated_at',
     )
     .eq('customer_id', customerId)
     .order('created_at', { ascending: false })
@@ -150,7 +156,7 @@ export async function getCustomerTowRequest(customerId, requestId) {
   const { data, error } = await client
     .from('service_requests')
     .select(
-      'id, request_number, status, assigned_operator_id, quoted_base_amount, extra_distance_km, distance_surcharge_amount, quoted_total_amount, quote_currency, created_at, updated_at',
+      'id, request_number, status, assigned_operator_id, pickup_latitude, pickup_longitude, destination_latitude, destination_longitude, pickup_within_coverage, destination_within_coverage, requires_additional_quote, quote_status, quoted_base_amount, quoted_total_amount, quote_currency, created_at, updated_at',
     )
     .eq('customer_id', customerId)
     .eq('id', requestId)
@@ -177,7 +183,7 @@ export async function getRequestOperatorLocation(serviceRequestId) {
 export async function getAdminTowRequests({ includeAcceptance = true } = {}) {
   const client = getClient()
   const fields = [
-    'id, request_number, customer_id, customer_phone, vehicle_make, vehicle_model, vehicle_plate, pickup_province, pickup_district, pickup_address, pickup_latitude, pickup_longitude, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id, quoted_base_amount, extra_distance_km, distance_surcharge_amount, quoted_total_amount, quote_currency',
+    'id, request_number, customer_id, customer_phone, vehicle_make, vehicle_model, vehicle_plate, pickup_province, pickup_district, pickup_address, pickup_latitude, pickup_longitude, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id, pickup_within_coverage, destination_within_coverage, requires_additional_quote, quote_status, quoted_base_amount, quoted_total_amount, quote_currency',
     includeAcceptance ? 'accepted_by, accepted_at' : null,
     'cancellation_reason, created_at, updated_at',
   ]
@@ -193,7 +199,7 @@ export async function getAdminTowRequests({ includeAcceptance = true } = {}) {
     result = await client
       .from('service_requests')
       .select(
-        'id, request_number, customer_id, customer_phone, vehicle_make, vehicle_model, vehicle_plate, pickup_province, pickup_district, pickup_address, pickup_latitude, pickup_longitude, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id, quoted_base_amount, extra_distance_km, distance_surcharge_amount, quoted_total_amount, quote_currency, cancellation_reason, created_at, updated_at',
+        'id, request_number, customer_id, customer_phone, vehicle_make, vehicle_model, vehicle_plate, pickup_province, pickup_district, pickup_address, pickup_latitude, pickup_longitude, destination_address, destination_latitude, destination_longitude, notes, status, assigned_operator_id, pickup_within_coverage, destination_within_coverage, requires_additional_quote, quote_status, quoted_base_amount, quoted_total_amount, quote_currency, cancellation_reason, created_at, updated_at',
       )
       .order('created_at', { ascending: false })
       .limit(200)
@@ -270,6 +276,33 @@ export async function updateOperatorRequestStatus(requestId, status) {
   return data
 }
 
+function isRouteCoordinatePair(value) {
+  return (
+    Array.isArray(value) &&
+    value.length >= 2 &&
+    Number.isFinite(value[0]) &&
+    value[0] >= -180 &&
+    value[0] <= 180 &&
+    Number.isFinite(value[1]) &&
+    value[1] >= -90 &&
+    value[1] <= 90
+  )
+}
+
+function isOsrmRouteLeg(value) {
+  return (
+    value &&
+    Number.isFinite(value.distanceMeters) &&
+    value.distanceMeters >= 0 &&
+    Number.isFinite(value.durationSeconds) &&
+    value.durationSeconds >= 0 &&
+    value.geometry?.type === 'LineString' &&
+    Array.isArray(value.geometry.coordinates) &&
+    value.geometry.coordinates.length >= 2 &&
+    value.geometry.coordinates.every(isRouteCoordinatePair)
+  )
+}
+
 export async function getOperatorEta(requestId) {
   const client = getClient()
   const { data, error } = await client.functions.invoke('operator-eta', {
@@ -277,6 +310,58 @@ export async function getOperatorEta(requestId) {
   })
 
   throwQueryError(error, 'No se pudo consultar la llegada estimada')
+  if (data?.status === 'unavailable' && typeof data.reason === 'string') {
+    return data
+  }
+  if (
+    data?.status !== 'available' ||
+    data.provider !== 'OSRM' ||
+    !isOsrmRouteLeg(data.legs?.operatorToPickup) ||
+    !isOsrmRouteLeg(data.legs?.pickupToDestination) ||
+    !Number.isFinite(data.totalDistanceMeters) ||
+    !Number.isFinite(data.totalDurationSeconds) ||
+    data.totalDistanceMeters !==
+      data.legs.operatorToPickup.distanceMeters +
+        data.legs.pickupToDestination.distanceMeters ||
+    data.totalDurationSeconds !==
+      data.legs.operatorToPickup.durationSeconds +
+        data.legs.pickupToDestination.durationSeconds ||
+    !isRouteCoordinatePair(data.operatorCoordinates) ||
+    !isRouteCoordinatePair(data.pickupCoordinates) ||
+    !isRouteCoordinatePair(data.destinationCoordinates) ||
+    typeof data.operatorLocationObservedAt !== 'string' ||
+    typeof data.calculatedAt !== 'string'
+  ) {
+    throw new Error('El backend devolvió una ruta OSRM incompleta o inválida.')
+  }
+  return data
+}
+
+export async function getCoverageZone() {
+  const client = getClient()
+  const { data, error } = await client
+    .from('service_coverage_zones')
+    .select('id, name, coverage_geojson, is_active, updated_at')
+    .eq('id', 'panama-city')
+    .single()
+
+  throwQueryError(error, 'No se pudo cargar el polígono de cobertura')
+  return data
+}
+
+export async function saveCoverageZone(coverageGeojson) {
+  const client = getClient()
+  const { data, error } = await client
+    .from('service_coverage_zones')
+    .update({
+      coverage_geojson: coverageGeojson,
+      is_active: true,
+    })
+    .eq('id', 'panama-city')
+    .select('id, name, coverage_geojson, is_active, updated_at')
+    .single()
+
+  throwQueryError(error, 'No se pudo guardar el polígono de cobertura')
   return data
 }
 
@@ -390,6 +475,8 @@ export async function getCustomerMembershipOverview(customerId) {
       .from('service_rates')
       .select('id, province, district, price, currency, effective_from, effective_until')
       .eq('is_active', true)
+      .is('province', null)
+      .is('district', null)
       .lte('effective_from', new Date().toISOString())
       .or(`effective_until.is.null,effective_until.gt.${new Date().toISOString()}`)
       .order('province')
@@ -427,6 +514,8 @@ export function getPublicPlansAndRates() {
       .from('service_rates')
       .select('id, province, district, price, currency, effective_from, effective_until')
       .eq('is_active', true)
+      .is('province', null)
+      .is('district', null)
       .lte('effective_from', now)
       .or(`effective_until.is.null,effective_until.gt.${now}`)
       .order('province')
@@ -505,7 +594,12 @@ export async function updateMembershipStatus(membershipId, status) {
 export async function getAdminRatesAndPayments() {
   const client = getClient()
   const [ratesResult, paymentsResult] = await Promise.all([
-    client.from('service_rates').select('*').order('created_at', { ascending: false }),
+    client
+      .from('service_rates')
+      .select('*')
+      .is('province', null)
+      .is('district', null)
+      .order('created_at', { ascending: false }),
     client
       .from('payments')
       .select('id, customer_id, membership_id, service_request_id, amount, currency, status, provider, provider_reference, created_at')

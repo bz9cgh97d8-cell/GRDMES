@@ -53,20 +53,20 @@ operadores, precios, pagos ni posiciones GPS ficticios.
    - `supabase/migrations/20261226160000_operations_gps_memberships.sql`
    - `supabase/migrations/20261226162000_request_destination_coordinates.sql`
    - `supabase/migrations/20261226163000_operator_request_progress.sql`
+   - `supabase/migrations/20261226170000_auto_assign_nearest_operator.sql`
+   - `supabase/migrations/20261228190000_osrm_routes_coverage.sql`
 5. Confirma que las migraciones finalizaron sin error antes de probar las
    páginas privadas.
-6. Despliega la función que calcula los operadores cercanos:
-   `supabase functions deploy nearby-operators --project-ref <PROJECT_REF>`.
-   Sin esta función, la pantalla de confirmación no puede mostrar las unidades
-   cercanas, aunque el servidor todavía puede asignar una unidad al crear la
-   solicitud.
-7. Para mostrar distancia vial y llegada estimada con tráfico actual, configura
-   `TOMTOM_ROUTING_API_KEY` como secreto con
-   `supabase secrets set TOMTOM_ROUTING_API_KEY=TU_CLAVE`, reemplazando
-   `TU_CLAVE` por la clave del proveedor, y despliega `operator-eta` con
-   `supabase functions deploy operator-eta`. La clave nunca se guarda en Vite
-   ni se envía al navegador. Sin el proveedor configurado, la interfaz explica
-   que la estimación no está disponible; no inventa una ruta ni un tiempo.
+6. Configura un endpoint OSRM administrado por la empresa y guarda su URL base
+   como secreto `OSRM_BASE_URL` en Supabase. No se envían coordenadas a un
+   servidor público de demostración ni se requiere una API key de pago para el
+   mapa básico.
+7. Despliega ambas funciones que consumen ese endpoint:
+   `supabase functions deploy nearby-operators --project-ref <PROJECT_REF>` y
+   `supabase functions deploy operator-eta --project-ref <PROJECT_REF>`.
+   Sin `nearby-operators`, la pantalla de confirmación no puede mostrar
+   estimaciones de ruta. Sin `operator-eta`, el cliente, la administración y
+   AppOperadores no compartirán rutas OSRM calculadas.
 
 Las variables `VITE_` llegan al navegador. Nunca pongas
 `SUPABASE_SERVICE_ROLE_KEY`, claves privadas ni datos bancarios en el frontend.
@@ -93,10 +93,11 @@ registros futuros.
 
 - **Despacho:** en un solo mapa, el cliente fija la recogida con su GPS y luego
   marca el destino; los dos puntos quedan visibles y se guardan por separado.
-  Dibujar rutas por calles requiere conectar un motor de rutas controlado por la
-  empresa. También debe indicar la zona de recogida. El formulario de creación
-  y el seguimiento de cada solicitud se muestran en pantallas separadas; el
-  cliente ve únicamente sus solicitudes y la ubicación reciente del operador
+  La tarifa base configurable de USD 45 cubre los recorridos operador-recogida
+  y recogida-destino si ambos puntos están dentro del polígono editable desde
+  `/admin/cobertura`; si alguno queda fuera, la solicitud requiere cotización
+  adicional. La posición del operador no determina cobertura. El cliente ve
+  únicamente sus solicitudes, la ruta y la ubicación reciente del operador
   asignado mientras el servicio sigue activo.
 - **Operadores:** crea primero la cuenta desde Supabase Auth; en
   `/admin/operadores`, elige su perfil existente (nombre, teléfono e ID),
@@ -118,16 +119,13 @@ registros futuros.
   cuenta como aceptación; el panel administrativo registra el operador y la
   hora en que aceptó. Realtime refleja los cambios y al finalizar libera la
   disponibilidad según la vigencia de su GPS.
-- **Llegada estimada:** después de asignar un operador, el seguimiento del
-  cliente consulta una ruta vial y el tiempo de viaje ajustado al tráfico actual
-  con TomTom cada 30 segundos, cuando el proveedor tiene datos de tráfico para
-  esa ruta. La distancia es por carretera, no en línea recta.
-  La estimación requiere que el operador esté compartiendo GPS reciente y que
-  `TOMTOM_ROUTING_API_KEY` esté configurada como secreto de la función de
-  Supabase `operator-eta`; si falta GPS, tráfico o ruta, no se muestra un ETA
-  inventado. TomTom puede requerir una cuenta con límites o costos según su
-  plan; esto no afecta el mapa básico. El resultado es aproximado y puede
-  variar por cambios en la vía.
+- **Rutas OSRM:** después de asignar un operador, el backend central calcula
+  operador-recogida y recogida-destino con OSRM. Las distancias, duraciones y
+  geometrías guardadas en Supabase se comparten con cliente, administración y
+  AppOperadores; la segunda ruta no se mezcla con el seguimiento GPS. Si no hay
+  GPS reciente, configuración OSRM o ruta válida, el sistema informa que no
+  está disponible y no inventa distancias ni tiempos. Las duraciones OSRM no
+  incluyen tráfico en vivo.
 - **Direcciones legibles:** si una solicitud solo tiene coordenadas GPS, las
   vistas del operador y de administración intentan resolver el nombre de la
   ubicación con Nominatim de OpenStreetMap. Las coordenadas no se imprimen como
