@@ -97,32 +97,52 @@ function TowRequestPage() {
     }
   }, [loadMemberships])
 
-  async function loadPriceQuote() {
-    const requestId = ++priceQuoteRequest.current
-    setPriceQuote({ status: 'loading', data: null, error: '' })
-    try {
-      const data = await getTowPriceQuote({
-        destinationLocation,
-        pickupLocation,
-        pickupDistrict: form.pickupDistrict,
-        pickupProvince: form.pickupProvince,
-      })
-      if (requestId === priceQuoteRequest.current) {
-        setPriceQuote({ status: 'loaded', data, error: '' })
-      }
-    } catch (error) {
-      if (requestId === priceQuoteRequest.current) {
-        setPriceQuote({
-          status: 'error',
-          data: null,
-          error:
-            error instanceof Error
-              ? error.message
-              : 'No se pudo calcular la tarifa.',
+  const resetPriceQuote = useCallback(() => {
+    priceQuoteRequest.current += 1
+    setPriceQuote({ status: 'idle', data: null, error: '' })
+  }, [])
+
+  const loadPriceQuote = useCallback(
+    async ({
+      destinationLocation: quoteDestination = destinationLocation,
+      pickupDistrict = form.pickupDistrict,
+      pickupLocation: quotePickup = pickupLocation,
+      pickupProvince = form.pickupProvince,
+    } = {}) => {
+      if (!quotePickup || !quoteDestination) return
+
+      const requestId = ++priceQuoteRequest.current
+      setPriceQuote({ status: 'loading', data: null, error: '' })
+      try {
+        const data = await getTowPriceQuote({
+          destinationLocation: quoteDestination,
+          pickupLocation: quotePickup,
+          pickupDistrict,
+          pickupProvince,
         })
+        if (requestId === priceQuoteRequest.current) {
+          setPriceQuote({ status: 'loaded', data, error: '' })
+        }
+      } catch (error) {
+        if (requestId === priceQuoteRequest.current) {
+          setPriceQuote({
+            status: 'error',
+            data: null,
+            error:
+              error instanceof Error
+                ? error.message
+                : 'No se pudo calcular la tarifa.',
+          })
+        }
       }
-    }
-  }
+    },
+    [
+      destinationLocation,
+      form.pickupDistrict,
+      form.pickupProvince,
+      pickupLocation,
+    ],
+  )
 
   const resolveAddress = useCallback(
     (latitude, longitude, fieldName, requestRef, setStatus) => {
@@ -153,7 +173,14 @@ function TowRequestPage() {
   )
 
   const setDestinationPoint = useCallback((coordinates) => {
+    resetPriceQuote()
     setDestinationLocation(coordinates)
+    void loadPriceQuote({
+      destinationLocation: coordinates,
+      pickupLocation,
+      pickupDistrict: form.pickupDistrict,
+      pickupProvince: form.pickupProvince,
+    })
     setForm((current) => ({ ...current, destinationAddress: '' }))
     setSelectingDestination(false)
     setLocationMessage('Destino fijado en el mapa.')
@@ -164,7 +191,14 @@ function TowRequestPage() {
       destinationGeocodeRequest,
       setDestinationAddressStatus,
     )
-  }, [resolveAddress])
+  }, [
+    form.pickupDistrict,
+    form.pickupProvince,
+    loadPriceQuote,
+    pickupLocation,
+    resetPriceQuote,
+    resolveAddress,
+  ])
 
   const handleDestinationLocationSelect = useCallback((coordinates) => {
     if (!selectingDestination || !pickupLocation) return
@@ -189,12 +223,20 @@ function TowRequestPage() {
   }
 
   function updateProvince(event) {
+    resetPriceQuote()
     const pickupProvince = event.target.value
+    const pickupDistrict = pickupProvince === 'Panamá' ? 'Panamá' : 'Arraiján'
     setForm((current) => ({
       ...current,
       pickupProvince,
-      pickupDistrict: pickupProvince === 'Panamá' ? 'Panamá' : 'Arraiján',
+      pickupDistrict,
     }))
+    void loadPriceQuote({
+      pickupLocation,
+      destinationLocation,
+      pickupProvince,
+      pickupDistrict,
+    })
   }
 
   async function loadNearbyOperators() {
@@ -248,7 +290,6 @@ function TowRequestPage() {
     }
     if (step === 3) {
       setStep(stepLabels.length)
-      void loadPriceQuote()
       return
     }
     setStep((current) => Math.min(current + 1, stepLabels.length))
@@ -269,6 +310,7 @@ function TowRequestPage() {
     setLocating(true)
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
+        resetPriceQuote()
         setPickupLocation([coords.longitude, coords.latitude])
         setDestinationLocation(null)
         destinationGeocodeRequest.current += 1
@@ -542,6 +584,7 @@ function TowRequestPage() {
                         aria-label="Borrar destino"
                         className="inline-flex size-10 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                         onClick={() => {
+                          resetPriceQuote()
                           setDestinationLocation(null)
                           destinationGeocodeRequest.current += 1
                           setDestinationAddressStatus('')
