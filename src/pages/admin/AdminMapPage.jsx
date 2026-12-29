@@ -106,6 +106,7 @@ function AdminMapPage() {
             ...current,
             operators: status === 'SUBSCRIBED',
           }))
+          if (status === 'SUBSCRIBED') refreshMapData()
         }
       },
     )
@@ -117,6 +118,7 @@ function AdminMapPage() {
             ...current,
             requests: status === 'SUBSCRIBED',
           }))
+          if (status === 'SUBSCRIBED') refreshMapData()
         }
       },
     )
@@ -125,10 +127,12 @@ function AdminMapPage() {
       () => setCurrentTime(Date.now()),
       15000,
     )
+    window.addEventListener('online', refreshMapData)
 
     return () => {
       active = false
       latestMapRequest.current += 1
+      window.removeEventListener('online', refreshMapData)
       window.clearInterval(refreshInterval)
       window.clearInterval(freshnessInterval)
       supabaseClient?.removeChannel(operatorChannel)

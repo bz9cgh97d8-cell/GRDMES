@@ -16,6 +16,8 @@ import {
 import { signOutCustomer } from '../../services/authService.js'
 import { supabaseClient } from '../../lib/supabaseClient.js'
 
+const locationSendIntervalMs = 5000
+
 const requestStatusLabels = {
   operator_assigned: 'Pendiente de aceptación',
   accepted: 'Aceptada',
@@ -47,7 +49,9 @@ function OperatorPortalPage() {
   const watchIdRef = useRef(null)
   const positionRefreshIntervalRef = useRef(null)
   const positionRefreshPendingRef = useRef(false)
+  const positionSendPendingRef = useRef(false)
   const sharingActiveRef = useRef(false)
+  const availabilityUpdatedRef = useRef(false)
   const lastSentAtRef = useRef(0)
   const latestOperatorData = useRef(0)
   const [operator, setOperator] = useState(null)
@@ -92,6 +96,7 @@ function OperatorPortalPage() {
       active = false
       latestOperatorData.current += 1
       sharingActiveRef.current = false
+      positionSendPendingRef.current = false
       if (positionRefreshIntervalRef.current !== null) {
         window.clearInterval(positionRefreshIntervalRef.current)
         positionRefreshIntervalRef.current = null
@@ -147,10 +152,11 @@ function OperatorPortalPage() {
     if (watchIdRef.current !== null || sharingActiveRef.current) return
 
     sharingActiveRef.current = true
+    availabilityUpdatedRef.current = false
     try {
       await recordPositionOnce()
       if (!sharingActiveRef.current) return
-      lastSentAtRef.current = Date.now()
+      lastSentAtRef.current = performance.now()
       watchIdRef.current = navigator.geolocation.watchPosition(
         ({ coords }) => {
           submitPosition(coords)
@@ -160,11 +166,12 @@ function OperatorPortalPage() {
       )
       positionRefreshIntervalRef.current = window.setInterval(
         refreshGpsPosition,
-        15000,
+        locationSendIntervalMs,
       )
       setSharing(true)
     } catch (gpsError) {
       sharingActiveRef.current = false
+      positionSendPendingRef.current = false
       if (watchIdRef.current !== null) {
         navigator.geolocation.clearWatch(watchIdRef.current)
         watchIdRef.current = null
@@ -213,10 +220,12 @@ function OperatorPortalPage() {
       setGpsStatus(`GPS actualizado ${new Date().toLocaleTimeString('es-PA')}`)
       if (
         sharingActiveRef.current &&
+        !availabilityUpdatedRef.current &&
         operator?.availability !== 'available' &&
         requests.length === 0
       ) {
         await setOperatorAvailability('available')
+        availabilityUpdatedRef.current = true
         setOperator((current) => ({ ...current, availability: 'available' }))
       }
     } catch (gpsError) {
@@ -229,12 +238,19 @@ function OperatorPortalPage() {
     }
   }
 
-  function submitPosition(coords) {
-    if (!sharingActiveRef.current) return
-    const now = Date.now()
-    if (now - lastSentAtRef.current < 10000) return
-    lastSentAtRef.current = now
-    void savePosition(coords).catch(() => {})
+  async function submitPosition(coords) {
+    if (!sharingActiveRef.current || positionSendPendingRef.current) return
+    const now = performance.now()
+    if (now - lastSentAtRef.current < locationSendIntervalMs) return
+    positionSendPendingRef.current = true
+    try {
+      await savePosition(coords)
+      lastSentAtRef.current = performance.now()
+    } catch {
+      // savePosition reports the failure; the next GPS poll retries it.
+    } finally {
+      positionSendPendingRef.current = false
+    }
   }
 
   function refreshGpsPosition() {
