@@ -7,9 +7,15 @@ import {
   getAdminOperators,
   getAdminTowRequests,
   getOperatorEta,
-  subscribeToAdminOperatorLocations,
+  subscribeToAdminOperatorGps,
   subscribeToAdminTowRequests,
 } from '../../services/serviceRequestService.js'
+import {
+  getGpsSignalColor,
+  getGpsSignalLabel,
+  getGpsSignalReason,
+  getOperatorGpsSignal,
+} from '../../services/operatorGpsStatus.js'
 import { supabaseClient } from '../../lib/supabaseClient.js'
 
 const initialCenter = [-79.63, 8.94]
@@ -30,12 +36,6 @@ const requestStatusLabels = {
   operator_on_site: 'Operador en ubicación',
 }
 
-function isOperatorLocationFresh(operator, now) {
-  const lastSeenAt = new Date(operator.last_seen_at || '').getTime()
-  const age = now - lastSeenAt
-  return Number.isFinite(lastSeenAt) && age >= 0 && age < 2 * 60 * 1000
-}
-
 function AdminMapPage() {
   const [operators, setOperators] = useState([])
   const [requests, setRequests] = useState([])
@@ -48,11 +48,13 @@ function AdminMapPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [realtimeStatus, setRealtimeStatus] = useState({
-    operators: false,
+    gps: false,
     requests: false,
   })
   const [currentTime, setCurrentTime] = useState(() => Date.now())
   const latestMapRequest = useRef(0)
+  const lastLoggedGpsSignals = useRef(new Map())
+  const operatorsById = useRef(new Map())
 
   const loadMapData = useCallback(
     () =>
@@ -68,8 +70,17 @@ function AdminMapPage() {
     const applyMapData = (requestId, [nextOperators, nextRequests]) => {
       if (!active || requestId !== latestMapRequest.current) return
       setOperators(nextOperators)
+      operatorsById.current = new Map(
+        nextOperators.map((operator) => [operator.id, operator]),
+      )
       setRequests(nextRequests)
       setError('')
+      if (import.meta.env.DEV) {
+        console.info('[GPS panel] datos recibidos', {
+          receivedAt: new Date().toISOString(),
+          operatorCount: nextOperators.length,
+        })
+      }
     }
     const applyLoadError = (requestId, loadError) => {
       if (!active || requestId !== latestMapRequest.current) return
@@ -91,6 +102,27 @@ function AdminMapPage() {
         .catch((loadError) => applyLoadError(requestId, loadError))
         .finally(() => finishLoad(requestId))
     }
+    const applyOperatorChange = (payload) => {
+      const nextOperator = payload?.new
+      if (payload?.eventType !== 'UPDATE' || !nextOperator?.id) {
+        refreshMapData()
+        return
+      }
+      const previousOperator = operatorsById.current.get(nextOperator.id)
+      if (!previousOperator) {
+        refreshMapData()
+        return
+      }
+      latestMapRequest.current += 1
+      const updatedOperator = { ...previousOperator, ...nextOperator }
+      operatorsById.current.set(nextOperator.id, updatedOperator)
+      setOperators((current) =>
+        current.map((operator) =>
+          operator.id === nextOperator.id ? updatedOperator : operator,
+        ),
+      )
+      setCurrentTime(Date.now())
+    }
 
     const initialRequestId = ++latestMapRequest.current
     loadMapData()
@@ -98,13 +130,19 @@ function AdminMapPage() {
       .catch((loadError) => applyLoadError(initialRequestId, loadError))
       .finally(() => finishLoad(initialRequestId))
 
-    const operatorChannel = subscribeToAdminOperatorLocations(
-      refreshMapData,
+    const gpsChannel = subscribeToAdminOperatorGps(
+      applyOperatorChange,
       (status) => {
         if (active) {
+          if (import.meta.env.DEV) {
+            console.info('[GPS panel] estado del canal Realtime GPS.', {
+              status,
+              changedAt: new Date().toISOString(),
+            })
+          }
           setRealtimeStatus((current) => ({
             ...current,
-            operators: status === 'SUBSCRIBED',
+            gps: status === 'SUBSCRIBED',
           }))
           if (status === 'SUBSCRIBED') refreshMapData()
         }
@@ -125,7 +163,7 @@ function AdminMapPage() {
     const refreshInterval = window.setInterval(refreshMapData, 30000)
     const freshnessInterval = window.setInterval(
       () => setCurrentTime(Date.now()),
-      15000,
+      5000,
     )
     window.addEventListener('online', refreshMapData)
 
@@ -135,7 +173,7 @@ function AdminMapPage() {
       window.removeEventListener('online', refreshMapData)
       window.clearInterval(refreshInterval)
       window.clearInterval(freshnessInterval)
-      supabaseClient?.removeChannel(operatorChannel)
+      supabaseClient?.removeChannel(gpsChannel)
       supabaseClient?.removeChannel(requestChannel)
     }
   }, [loadMapData])
@@ -150,11 +188,12 @@ function AdminMapPage() {
       ),
     [operators],
   )
-  const freshOperators = locatedOperators.filter((operator) =>
-    isOperatorLocationFresh(operator, currentTime),
-  )
-  const staleOperators = locatedOperators.filter(
-    (operator) => !isOperatorLocationFresh(operator, currentTime),
+  const gpsSignalCounts = locatedOperators.reduce(
+    (counts, operator) => {
+      counts[getOperatorGpsSignal(operator, currentTime)] += 1
+      return counts
+    },
+    { active: 0, delayed: 0, stale: 0, 'gps-disabled': 0 },
   )
   const realtimeChannelCount = Object.values(realtimeStatus).filter(Boolean).length
   const realtimeLabel =
@@ -188,21 +227,37 @@ function AdminMapPage() {
   )
   const selectedRequest = selectedRequests[0] || null
 
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    for (const operator of locatedOperators) {
+      const signal = getOperatorGpsSignal(operator, currentTime)
+      if (lastLoggedGpsSignals.current.get(operator.id) === signal) continue
+      lastLoggedGpsSignals.current.set(operator.id, signal)
+      console.info('[GPS panel] cambió el indicador', {
+        operatorId: operator.id,
+        signal,
+        reason: getGpsSignalReason(operator, currentTime),
+        heartbeatAgeMs: Number.isFinite(Date.parse(operator.last_heartbeat_at || ''))
+          ? currentTime - Date.parse(operator.last_heartbeat_at)
+          : null,
+        gpsActive: operator.gps_active,
+        lastLocationReceivedAt: operator.last_seen_at,
+        lastHeartbeatAt: operator.last_heartbeat_at,
+        lastLocationAt: operator.last_location_at,
+        receivedAt: new Date().toISOString(),
+      })
+    }
+  }, [currentTime, locatedOperators])
+
   const mapMarkers = [
     ...locatedOperators.map((operator) => {
-        const fresh = isOperatorLocationFresh(operator, currentTime)
+        const signal = getOperatorGpsSignal(operator, currentTime)
         const availabilityLabel =
           operator.availability === 'available' ? 'Disponible' : 'En asistencia'
         return {
           id: `operator:${operator.id}`,
-          label: fresh
-            ? `${operator.full_name} · ${availabilityLabel}`
-            : `${operator.full_name} · Última posición conocida · GPS desactualizado`,
-          color: fresh
-            ? operator.availability === 'available'
-              ? '#15803d'
-              : '#dc2626'
-            : '#64748b',
+          label: `${operator.full_name} · ${availabilityLabel} · ${getGpsSignalLabel(signal)}`,
+          color: getGpsSignalColor(signal),
           icon: 'tow',
           coordinates: [operator.current_longitude, operator.current_latitude],
         }
@@ -298,14 +353,6 @@ function AdminMapPage() {
     [routeResult],
   )
 
-  const availableCount = freshOperators.filter(
-    (operator) => operator.availability === 'available',
-  ).length
-  const busyCount = freshOperators.filter(
-    (operator) => operator.availability === 'busy',
-  ).length
-  const staleCount = staleOperators.length
-
   return (
     <div>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -344,18 +391,20 @@ function AdminMapPage() {
               {locatedOperators.length === 1 ? '' : 'es'} con ubicación guardada
             </p>
             <div className="flex flex-wrap gap-3 text-xs text-slate-600">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full bg-green-700" />
-                {availableCount} disponible{availableCount === 1 ? '' : 's'}
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full bg-red-600" />
-                {busyCount} en asistencia
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full bg-slate-500" />
-                {staleCount} con GPS antiguo
-              </span>
+              {[
+                ['active', 'activo'],
+                ['delayed', 'retrasado'],
+                ['stale', 'desactualizado'],
+                ['gps-disabled', 'GPS desactivado'],
+              ].map(([signal, label]) => (
+                <span className="inline-flex items-center gap-1.5" key={signal}>
+                  <span
+                    className="size-2.5 rounded-full"
+                    style={{ backgroundColor: getGpsSignalColor(signal) }}
+                  />
+                  {gpsSignalCounts[signal]} {label}
+                </span>
+              ))}
             </div>
           </div>
           <div className="h-[min(68vh,720px)] min-h-[430px]">
@@ -390,9 +439,11 @@ function AdminMapPage() {
             />
           </div>
           <p className="px-1 pt-3 text-xs leading-5 text-slate-500">
-            Selecciona un icono de grúa para ver sus datos. La última posición
-            conocida se conserva en gris si supera dos minutos; no se usa para
-            asignar servicios hasta recibir una ubicación GPS reciente.
+            Selecciona una grúa para ver sus datos. El estado depende del
+            heartbeat confirmado, no del movimiento: verde hasta 20 s, amarillo
+            de 20 a 60 s, gris sin comunicación reciente y rojo si el teléfono
+            confirma que el GPS está desactivado. La última posición conocida
+            se conserva mientras se recupera la conexión.
           </p>
         </section>
 
@@ -404,7 +455,8 @@ function AdminMapPage() {
                   Operadores en el mapa
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
-                  Las posiciones antiguas aparecen en gris como referencia.
+                  El color distingue operador activo e inactivo; la última
+                  posición guardada se conserva.
                 </p>
               </div>
               <Icon className="text-blue-800" name="tow" />
@@ -416,7 +468,11 @@ function AdminMapPage() {
             ) : (
               <ul className="mt-4 space-y-2">
                 {locatedOperators.map((operator) => {
-                  const fresh = isOperatorLocationFresh(operator, currentTime)
+                  const signal = getOperatorGpsSignal(operator, currentTime)
+                  const availabilityLabel =
+                    operator.availability === 'available'
+                      ? 'Disponible'
+                      : 'En asistencia'
                   return (
                   <li key={operator.id}>
                     <button
@@ -429,13 +485,8 @@ function AdminMapPage() {
                       type="button"
                     >
                       <span
-                        className={`grid size-9 shrink-0 place-items-center rounded-full text-white ${
-                          !fresh
-                            ? 'bg-slate-500'
-                            : operator.availability === 'available'
-                              ? 'bg-green-700'
-                              : 'bg-red-600'
-                        }`}
+                        className="grid size-9 shrink-0 place-items-center rounded-full text-white"
+                        style={{ backgroundColor: getGpsSignalColor(signal) }}
                       >
                         <Icon className="size-5" name="tow" />
                       </span>
@@ -444,11 +495,7 @@ function AdminMapPage() {
                           {operator.full_name}
                         </span>
                         <span className="mt-0.5 block text-xs text-slate-600">
-                          {fresh
-                            ? operator.availability === 'available'
-                              ? 'Disponible'
-                              : 'En asistencia'
-                            : 'Última posición conocida · GPS desactualizado'}
+                          {getGpsSignalLabel(signal)} · {availabilityLabel}
                         </span>
                       </span>
                     </button>
@@ -481,21 +528,26 @@ function AdminMapPage() {
                     .join(', ')}
                 </p>
                 <p
-                  className={
-                    isOperatorLocationFresh(selectedOperator, currentTime)
-                      ? 'text-emerald-700'
-                      : 'text-amber-700'
-                  }
+                  style={{
+                    color: getGpsSignalColor(
+                      getOperatorGpsSignal(selectedOperator, currentTime),
+                    ),
+                  }}
                 >
-                  Comunicación GPS:{' '}
-                  {isOperatorLocationFresh(selectedOperator, currentTime)
-                    ? 'actualizada recientemente'
-                    : 'sin actualización reciente'}
+                  Estado GPS:{' '}
+                  {getGpsSignalLabel(
+                    getOperatorGpsSignal(selectedOperator, currentTime),
+                  )}
                 </p>
                 <p className="text-xs text-slate-500">
-                  {selectedOperator.last_seen_at
-                    ? `Última actualización GPS: ${new Date(selectedOperator.last_seen_at).toLocaleTimeString('es-PA')}`
-                    : 'Sin registro de la última actualización GPS'}
+                  {selectedOperator.last_heartbeat_at
+                    ? `Última señal confirmada: ${new Date(selectedOperator.last_heartbeat_at).toLocaleTimeString('es-PA')}`
+                    : 'Sin registro de actividad confirmada'}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {selectedOperator.last_location_at
+                    ? `Última lectura GPS: ${new Date(selectedOperator.last_location_at).toLocaleTimeString('es-PA')}`
+                    : 'Sin registro de lectura GPS'}
                 </p>
                 {selectedOperator.availability === 'busy' && (
                   <div className="mt-4 border-t border-slate-200 pt-4">

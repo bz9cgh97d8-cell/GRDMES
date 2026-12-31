@@ -408,6 +408,18 @@ export function subscribeToAdminOperatorLocations(onChange, onStatusChange = () 
     .subscribe(onStatusChange)
 }
 
+export function subscribeToAdminOperatorGps(onChange, onStatusChange = () => {}) {
+  const client = getClient()
+  return client
+    .channel('admin-operator-gps')
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'operators' },
+      onChange,
+    )
+    .subscribe(onStatusChange)
+}
+
 export function subscribeToOperatorRequests(operatorId, onChange) {
   const client = getClient()
   return client
@@ -625,7 +637,7 @@ export async function getAdminOperators() {
   const client = getClient()
   const { data, error } = await client
     .from('operators')
-    .select('id, user_id, full_name, identification_number, phone, email, province, district, coverage_area, availability, last_seen_at, current_latitude, current_longitude, operator_vehicles(id, plate, make, model)')
+    .select('id, user_id, full_name, identification_number, phone, email, province, district, coverage_area, availability, last_seen_at, last_location_at, last_heartbeat_at, gps_active, current_latitude, current_longitude, operator_vehicles(id, plate, make, model)')
     .order('full_name')
   throwQueryError(error, 'No se pudieron cargar los operadores')
   return data
@@ -775,11 +787,15 @@ export async function setOperatorAvailability(status) {
   return data
 }
 
-export async function recordOperatorLocation(latitude, longitude) {
+export async function recordOperatorLocation(latitude, longitude, observedAt) {
+  if (!Number.isFinite(observedAt)) {
+    throw new Error('La lectura GPS no incluye una hora válida.')
+  }
   const client = getClient()
-  const { data, error } = await client.rpc('record_operator_location', {
+  const { data, error } = await client.rpc('record_operator_location_fix', {
     p_latitude: latitude,
     p_longitude: longitude,
+    p_observed_at: new Date(observedAt).toISOString(),
   })
   throwQueryError(error, 'No se pudo registrar tu ubicación GPS')
   return data

@@ -110,9 +110,13 @@ registros futuros.
   usa `service_role`. Solo los roles `owner`, `admin` y `operator_manager`
   pueden administrar operadores y grúas. Si se deja la opción sin vincular, el
   operador no podrá iniciar sesión en AppOperadores. Para ser asignable debe
-  tener una grúa y GPS recibido durante los últimos dos minutos. El mapa administrativo muestra solo grúas
-  conectadas, en verde si están disponibles y en rojo si atienden una
-  asistencia; al seleccionar una grúa ocupada, los detalles muestran las
+  tener una grúa y una posición recibida durante los últimos dos minutos. El
+  mapa administrativo conserva la última posición y determina el estado GPS
+  por la comunicación confirmada, sin usar el movimiento: verde hasta 20 s,
+  amarillo entre 20 y 60 s, gris cuando vence ese periodo y rojo cuando el
+  teléfono confirma que el GPS está desactivado. La disponibilidad operativa
+  se muestra aparte; al
+  seleccionar una grúa ocupada, los detalles muestran las
   direcciones guardadas para la recogida y el destino, nunca sus coordenadas.
   Desde el portal, el operador avanza la asistencia en orden: Aceptada (verde),
   Recogido (amarillo), Entregado (rojo) y Finalizado (gris). La asignación no
@@ -133,12 +137,25 @@ registros futuros.
   La consulta se limita y se cachea en la sesión del navegador. Para tráfico
   alto, se debe usar un servicio de geocodificación con capacidad y límites
   adecuados para producción.
-- **Ubicación:** compartir requiere autorización explícita del navegador. El
-  portal no envía GPS en segundo plano; una aplicación móvil y los permisos de
-  ubicación en segundo plano requieren desarrollo y pruebas adicionales.
+- **Ubicación:** el portal web requiere permiso explícito y solo transmite
+  mientras la página está activa; no ofrece seguimiento en segundo plano.
+  AppOperadores usa Expo Location y la tarea nativa de ubicación de fondo. Su
+  heartbeat foreground solicita actualizaciones cada 5 s; Android e iOS pueden
+  espaciar o suspender las entregas según permisos, Doze, batería y estado del
+  dispositivo.
+- **Señal GPS:** la migración
+  `20261231160000_operator_location_heartbeat.sql` separa
+  `operators.last_location_at`, `last_heartbeat_at` y `gps_active`.
+  `last_seen_at` conserva el significado previo de última posición recibida,
+  para no cambiar los criterios de asignación existentes. Aplicar la migración
+  antes de desplegar las versiones nuevas de AppOperadores y la web.
 - **Actualizaciones:** Realtime actualiza las vistas y hay consultas periódicas
-  de respaldo. La migración agrega las tablas relevantes a la publicación
-  `supabase_realtime` cuando existe.
+  de respaldo. El mapa usa el canal lógico `admin-operator-gps` para la
+  persistencia visual GPS, separado de las suscripciones de solicitudes y
+  administración. Sigue leyendo cambios de `operators` mediante el cliente
+  Realtime compartido; Supabase no filtra estos eventos por columnas. La
+  migración agrega las tablas relevantes a la publicación `supabase_realtime`
+  cuando existe.
 - **Membresías:** se pueden configurar planes sin precios precargados. La
   función transaccional valida vigencia/saldo y registra el uso al crear una
   solicitud con membresía. El navegador no puede modificar saldos ni emitir
@@ -157,8 +174,9 @@ RLS y las funciones del backend validan los permisos sensibles.
 El proveedor de mapas está aislado en `src/services/maps`, para facilitar su
 reemplazo. La aplicación usa mapas de OpenFreeMap basados en OpenStreetMap. El
 centro inicial de Ciudad de Panamá es solo el encuadre del mapa y no representa
-una posición GPS. Los operadores desconectados, sin coordenadas o con una
-posición de más de dos minutos no aparecen como disponibles.
+una posición GPS. Las reglas de asignación requieren coordenadas y una posición
+recibida durante los últimos dos minutos; el mapa puede conservar posiciones
+más antiguas como referencia visual.
 
 Las migraciones son archivos locales: deben aplicarse explícitamente al
 proyecto Supabase correcto. No se considera conectada ni lista para producción

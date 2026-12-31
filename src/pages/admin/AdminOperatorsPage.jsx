@@ -6,6 +6,12 @@ import {
   saveOperator,
   subscribeToAdminOperatorLocations,
 } from '../../services/serviceRequestService.js'
+import {
+  getGpsSignalColor,
+  getGpsSignalLabel,
+  getNextGpsSignalTransitionAt,
+  getOperatorGpsSignal,
+} from '../../services/operatorGpsStatus.js'
 
 const emptyOperator = {
   user_id: '',
@@ -34,6 +40,7 @@ function AdminOperatorsPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const latestOperatorRefresh = useRef(0)
+  const operatorIds = useRef(new Set())
 
   const loadOperators = useCallback(async () => {
     const [nextOperators, nextAccounts] = await Promise.all([
@@ -59,6 +66,7 @@ function AdminOperatorsPage() {
     try {
       const result = await loadOperators()
       setOperators(result.operators)
+      operatorIds.current = new Set(result.operators.map((operator) => operator.id))
       setAccounts(result.accounts)
       setError('')
     } catch (loadError) {
@@ -80,6 +88,9 @@ function AdminOperatorsPage() {
         .then(({ operators: nextOperators, accounts: nextAccounts }) => {
           if (!active || requestId !== latestOperatorRefresh.current) return
           setOperators(nextOperators)
+          operatorIds.current = new Set(
+            nextOperators.map((operator) => operator.id),
+          )
           setAccounts(nextAccounts)
           setError('')
         })
@@ -99,8 +110,35 @@ function AdminOperatorsPage() {
         })
     }
 
+    const applyOperatorChange = (payload) => {
+      const nextOperator = payload?.new
+      if (payload?.eventType !== 'UPDATE' || !nextOperator?.id) {
+        refreshOperators()
+        return
+      }
+      if (!operatorIds.current.has(nextOperator.id)) {
+        refreshOperators()
+        return
+      }
+      latestOperatorRefresh.current += 1
+      operatorIds.current.add(nextOperator.id)
+      setOperators((current) => {
+        return current.map((operator) =>
+          operator.id === nextOperator.id
+            ? { ...operator, ...nextOperator }
+            : operator,
+        )
+      })
+      setCurrentTime(Date.now())
+    }
+
     refreshOperators()
-    const channel = subscribeToAdminOperatorLocations(refreshOperators)
+    const channel = subscribeToAdminOperatorLocations(
+      applyOperatorChange,
+      (status) => {
+        if (active && status === 'SUBSCRIBED') refreshOperators()
+      },
+    )
     const interval = window.setInterval(refreshOperators, 30000)
 
     return () => {
@@ -112,22 +150,22 @@ function AdminOperatorsPage() {
   }, [loadOperators])
 
   useEffect(() => {
-    const nextStaleAt = operators.reduce((soonest, operator) => {
-      if (!operator.last_seen_at) return soonest
-      const staleAt =
-        new Date(operator.last_seen_at).getTime() + 2 * 60 * 1000 + 1
-      return Number.isFinite(staleAt) &&
-        staleAt > currentTime &&
-        (soonest === null || staleAt < soonest)
-        ? staleAt
+    const nextSignalChangeAt = operators.reduce((soonest, operator) => {
+      const nextTransition = getNextGpsSignalTransitionAt(
+        operator,
+        currentTime,
+      )
+      if (nextTransition === null) return soonest
+      return soonest === null || nextTransition < soonest
+        ? nextTransition
         : soonest
     }, null)
 
-    if (nextStaleAt === null) return undefined
+    if (nextSignalChangeAt === null) return undefined
 
     const timer = window.setTimeout(
       () => setCurrentTime(Date.now()),
-      Math.max(0, nextStaleAt - Date.now()),
+      Math.max(0, nextSignalChangeAt - Date.now()),
     )
     return () => window.clearTimeout(timer)
   }, [currentTime, operators])
@@ -321,10 +359,7 @@ function AdminOperatorsPage() {
           ) : (
             <div className="space-y-3">
               {operators.map((operator) => {
-                const stale =
-                  !operator.last_seen_at ||
-                  currentTime - new Date(operator.last_seen_at).getTime() >
-                    2 * 60 * 1000
+                const gpsSignal = getOperatorGpsSignal(operator, currentTime)
                 return (
                   <article
                     className="rounded-2xl border border-slate-200 bg-white p-5"
@@ -355,11 +390,29 @@ function AdminOperatorsPage() {
                               }`
                             : 'Sin cuenta vinculada a AppOperadores'}
                         </p>
-                        <p className="mt-2 text-xs text-slate-500">
-                          {operator.availability === 'available' && stale
-                            ? 'GPS sin actualizar; se conserva la última posición y no se asigna hasta recibir una nueva.'
-                            : `Estado: ${operator.availability}`}
-                        </p>
+                        <div className="mt-2 space-y-1 text-xs">
+                          <p className="flex items-center gap-1.5">
+                            <span
+                              className="size-2 rounded-full"
+                              style={{
+                                backgroundColor: getGpsSignalColor(gpsSignal),
+                              }}
+                            />
+                            <span
+                              style={{ color: getGpsSignalColor(gpsSignal) }}
+                            >
+                              {getGpsSignalLabel(gpsSignal)}
+                            </span>
+                          </p>
+                          <p className="text-slate-500">
+                            Estado operativo: {operator.availability}
+                          </p>
+                          {gpsSignal !== 'active' && (
+                            <p className="text-slate-500">
+                              Se conserva la última posición conocida.
+                            </p>
+                          )}
+                        </div>
                       </div>
                       <button
                         aria-label={`Editar ${operator.full_name}`}

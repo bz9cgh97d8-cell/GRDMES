@@ -4,6 +4,7 @@ import Icon from '../../components/ui/Icon.jsx'
 import useAuth from '../../contexts/useAuth.js'
 import {
   getAdminDashboardData,
+  getAdminOperators,
   subscribeToAdminOperatorLocations,
   subscribeToAdminTowRequests,
 } from '../../services/serviceRequestService.js'
@@ -44,6 +45,7 @@ function AdminDashboardPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const latestDashboardRequest = useRef(0)
+  const operatorAvailability = useRef(new Map())
 
   const loadDashboard = useCallback(
     () => getAdminDashboardData(includeIncome),
@@ -133,9 +135,57 @@ function AdminDashboardPage() {
           }
         })
     }
+    const applyOperatorChange = (payload) => {
+      const nextOperator = payload?.new
+      if (payload?.eventType === 'DELETE') {
+        if (payload?.old?.id) {
+          operatorAvailability.current.delete(payload.old.id)
+        }
+        refreshIfActive()
+        return
+      }
+      if (!nextOperator?.id) {
+        refreshIfActive()
+        return
+      }
+      const previousAvailability = operatorAvailability.current.get(
+        nextOperator.id,
+      )
+      operatorAvailability.current.set(
+        nextOperator.id,
+        nextOperator.availability,
+      )
+      if (
+        payload.eventType === 'INSERT' ||
+        previousAvailability === undefined ||
+        previousAvailability !== nextOperator.availability
+      ) {
+        refreshIfActive()
+      }
+    }
+    void getAdminOperators()
+      .then((operators) => {
+        operatorAvailability.current = new Map(
+          operators.map((operator) => [operator.id, operator.availability]),
+        )
+      })
+      .catch((loadError) => {
+        if (active) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : 'No se pudo sincronizar el estado de los operadores.',
+          )
+        }
+      })
     const requestChannel = subscribeToAdminTowRequests(refreshIfActive)
     const operatorChannel =
-      subscribeToAdminOperatorLocations(refreshIfActive)
+      subscribeToAdminOperatorLocations(
+        applyOperatorChange,
+        (status) => {
+          if (active && status === 'SUBSCRIBED') refreshIfActive()
+        },
+      )
     const interval = window.setInterval(refreshIfActive, 30000)
 
     return () => {

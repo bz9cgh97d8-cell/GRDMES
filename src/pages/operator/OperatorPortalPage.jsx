@@ -158,8 +158,8 @@ function OperatorPortalPage() {
       if (!sharingActiveRef.current) return
       lastSentAtRef.current = performance.now()
       watchIdRef.current = navigator.geolocation.watchPosition(
-        ({ coords }) => {
-          submitPosition(coords)
+        (position) => {
+          submitPosition(position.coords, position.timestamp)
         },
         reportGpsError,
         { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
@@ -191,9 +191,9 @@ function OperatorPortalPage() {
   function recordPositionOnce() {
     return new Promise((resolve, reject) => {
       navigator.geolocation.getCurrentPosition(
-        async ({ coords }) => {
+        async         (position) => {
           try {
-            await savePosition(coords)
+            await savePosition(position.coords, position.timestamp)
             resolve()
           } catch (gpsError) {
             reject(gpsError)
@@ -213,9 +213,9 @@ function OperatorPortalPage() {
     })
   }
 
-  async function savePosition(coords) {
+  async function savePosition(coords, observedAt) {
     try {
-      await recordOperatorLocation(coords.latitude, coords.longitude)
+      await recordOperatorLocation(coords.latitude, coords.longitude, observedAt)
       setCurrentLocation([coords.longitude, coords.latitude])
       setGpsStatus(`GPS actualizado ${new Date().toLocaleTimeString('es-PA')}`)
       if (
@@ -238,13 +238,13 @@ function OperatorPortalPage() {
     }
   }
 
-  async function submitPosition(coords) {
+  async function submitPosition(coords, observedAt) {
     if (!sharingActiveRef.current || positionSendPendingRef.current) return
     const now = performance.now()
     if (now - lastSentAtRef.current < locationSendIntervalMs) return
     positionSendPendingRef.current = true
     try {
-      await savePosition(coords)
+      await savePosition(coords, observedAt)
       lastSentAtRef.current = performance.now()
     } catch {
       // savePosition reports the failure; the next GPS poll retries it.
@@ -264,9 +264,9 @@ function OperatorPortalPage() {
 
     positionRefreshPendingRef.current = true
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
+      (position) => {
         positionRefreshPendingRef.current = false
-        submitPosition(coords)
+        submitPosition(position.coords, position.timestamp)
       },
       (gpsError) => {
         positionRefreshPendingRef.current = false
