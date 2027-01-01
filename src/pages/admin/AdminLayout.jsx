@@ -71,7 +71,7 @@ function AdminLayout() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 lg:flex">
+    <div className="admin-shell min-h-screen lg:flex">
       {menuOpen && (
         <button
           aria-label="Cerrar menú administrativo"

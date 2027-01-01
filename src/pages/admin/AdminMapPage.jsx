@@ -454,10 +454,6 @@ function AdminMapPage() {
                 <h2 className="text-sm font-semibold text-slate-950">
                   Operadores en el mapa
                 </h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  El color distingue operador activo e inactivo; la última
-                  posición guardada se conserva.
-                </p>
               </div>
               <Icon className="text-blue-800" name="tow" />
             </div>

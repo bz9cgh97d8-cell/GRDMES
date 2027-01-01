@@ -151,7 +151,7 @@ function Icon({ className = '', name }) {
   return (
     <svg
       aria-hidden="true"
-      className={`size-5 shrink-0 ${className}`}
+      className={`admin-icon size-5 shrink-0 ${className}`}
       fill="none"
       stroke="currentColor"
       strokeLinecap="round"

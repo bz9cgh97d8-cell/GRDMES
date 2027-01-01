@@ -351,15 +351,43 @@ a {
     transform 160ms ease;
 }
 
+.admin-shell {
+  background-color: #f8fafc;
+  background-image:
+    radial-gradient(ellipse at 12% 8%, rgb(255 225 229 / 55%), transparent 42%),
+    radial-gradient(ellipse at 88% 86%, rgb(212 212 216 / 48%), transparent 40%);
+  background-size: 160% 160%;
+  animation: admin-background-drift 28s ease-in-out infinite alternate;
+}
+
+@keyframes admin-background-drift {
+  from {
+    background-position: 0% 0%;
+  }
+
+  to {
+    background-position: 100% 100%;
+  }
+}
+
 .admin-nav-link:hover {
   background: #f4f4f5;
   color: var(--brand-graphite);
+}
+
+.admin-shell a:hover .admin-icon,
+.admin-shell button:hover .admin-icon {
+  transform: translateY(-2px) rotate(-5deg) scale(1.08);
 }
 
 .admin-nav-link-active,
 .admin-nav-link-active:hover {
   background: #fff1f2;
   color: var(--brand-primary);
+}
+
+.admin-icon {
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .admin-nav-link:focus-visible {
@@ -406,4 +434,15 @@ a {
   width: 2.125rem;
   height: auto;
   filter: brightness(0) invert(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-shell {
+    animation: none;
+    background-position: 50% 50%;
+  }
+
+  .admin-icon {
+    transition: none;
+  }
 }
