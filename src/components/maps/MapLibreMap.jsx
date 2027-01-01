@@ -54,6 +54,17 @@ function getCoverageFeatureCollection(coveragePolygon) {
   }
 }
 
+function areCoordinatesEqual(left, right) {
+  return (
+    left.length === right.length &&
+    left.every(
+      (coordinate, index) =>
+        coordinate[0] === right[index][0] &&
+        coordinate[1] === right[index][1],
+    )
+  )
+}
+
 function updateMarkerElement(element, item) {
   const isTowMarker = item.icon === 'tow'
   element.className = [
@@ -125,6 +136,7 @@ function MapLibreMap({
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const markersRef = useRef(new Map())
+  const lastViewportRef = useRef(null)
   const onLocationSelectRef = useRef(onLocationSelect)
   const onMarkerSelectRef = useRef(onMarkerSelect)
   const onMarkerDragEndRef = useRef(onMarkerDragEnd)
@@ -270,7 +282,24 @@ function MapLibreMap({
   }, [coveragePolygon, loaded, routeLegs])
 
   useEffect(() => {
-    if (!mapRef.current) return
+    if (!loaded || !mapRef.current) return
+
+    const previousViewport = lastViewportRef.current
+    if (
+      previousViewport &&
+      previousViewport.zoom === zoom &&
+      areCoordinatesEqual(previousViewport.center, [center]) &&
+      areCoordinatesEqual(previousViewport.fitCoordinates, fitCoordinates)
+    ) {
+      return
+    }
+
+    lastViewportRef.current = {
+      center: [center],
+      fitCoordinates: fitCoordinates.map((coordinates) => [...coordinates]),
+      zoom,
+    }
+
     if (fitCoordinates.length > 1) {
       const bounds = new LngLatBounds(fitCoordinates[0], fitCoordinates[0])
       fitCoordinates.slice(1).forEach((coordinates) => bounds.extend(coordinates))
@@ -282,7 +311,7 @@ function MapLibreMap({
       return
     }
     mapRef.current.easeTo({ center, duration: 700, zoom })
-  }, [center, fitCoordinates, zoom])
+  }, [center, fitCoordinates, loaded, zoom])
 
   useEffect(() => {
     if (!mapRef.current) return
