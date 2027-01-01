@@ -15,9 +15,9 @@ const emptyMarkers = []
 const emptyCoordinates = []
 const emptyRouteLegs = []
 const defaultMarkerColor = '#981b2b'
-const markerSvgNamespace = 'http://www.w3.org/2000/svg'
 const routeSourceId = 'service-route-legs'
 const coverageSourceId = 'service-coverage-polygon'
+const towTruckMarkerUrl = '/tow-truck-marker.png'
 
 function getRouteFeatureCollection(routeLegs) {
   return {
@@ -78,44 +78,16 @@ function updateMarkerElement(element, item) {
   element.title = item.label || 'Ubicación'
   element.style.backgroundColor = item.color || defaultMarkerColor
 
-  const existingIcon = element.querySelector('svg')
+  const existingIcon = element.querySelector('img')
   if (!isTowMarker || existingIcon) {
     if (!isTowMarker) existingIcon?.remove()
     return
   }
 
-  const icon = document.createElementNS(markerSvgNamespace, 'svg')
-  for (const [attribute, value] of Object.entries({
-    'aria-hidden': 'true',
-    fill: 'none',
-    height: '24',
-    viewBox: '0 0 24 24',
-    width: '24',
-  })) {
-    icon.setAttribute(attribute, value)
-  }
-
-  const elements = [
-    [
-      'path',
-      {
-        d: 'M3 17h12l2-6h3l2 4v2h-2M3 17H2v3h2M8 20h8M5 11h7l3 6M8 7l4 4',
-      },
-    ],
-    ['circle', { cx: '6', cy: '20', r: '2' }],
-    ['circle', { cx: '18', cy: '20', r: '2' }],
-  ]
-  for (const [tagName, attributes] of elements) {
-    const child = document.createElementNS(markerSvgNamespace, tagName)
-    for (const [attribute, value] of Object.entries(attributes)) {
-      child.setAttribute(attribute, value)
-    }
-    icon.append(child)
-  }
-  icon.setAttribute('stroke', 'currentColor')
-  icon.setAttribute('stroke-linecap', 'round')
-  icon.setAttribute('stroke-linejoin', 'round')
-  icon.setAttribute('stroke-width', '1.8')
+  const icon = document.createElement('img')
+  icon.alt = ''
+  icon.setAttribute('aria-hidden', 'true')
+  icon.src = towTruckMarkerUrl
   element.append(icon)
 }
 

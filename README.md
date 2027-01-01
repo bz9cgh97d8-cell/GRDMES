@@ -176,7 +176,9 @@ reemplazo. La aplicación usa mapas de OpenFreeMap basados en OpenStreetMap. El
 centro inicial de Ciudad de Panamá es solo el encuadre del mapa y no representa
 una posición GPS. Las reglas de asignación requieren coordenadas y una posición
 recibida durante los últimos dos minutos; el mapa puede conservar posiciones
-más antiguas como referencia visual.
+más antiguas como referencia visual. Los marcadores de las grúas usan la
+silueta transparente `public/tow-truck-marker.png`, con el color de estado
+GPS aplicado al marcador.
 
 Las migraciones son archivos locales: deben aplicarse explícitamente al
 proyecto Supabase correcto. No se considera conectada ni lista para producción
