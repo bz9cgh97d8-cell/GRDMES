@@ -82,11 +82,11 @@ function AdminLayout() {
       )}
 
       <aside
-        className={`${menuOpen ? 'fixed inset-y-0 left-0 z-50 flex' : 'hidden'} w-[min(84vw,280px)] shrink-0 flex-col border-r border-slate-200 bg-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64`}
+        className={`admin-sidebar ${menuOpen ? 'fixed inset-y-0 left-0 z-50 flex' : 'hidden'} w-[min(84vw,280px)] shrink-0 flex-col border-r border-slate-200 bg-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-[212px]`}
       >
-        <div className="flex h-[72px] items-center justify-between border-b border-slate-100 px-5">
+        <div className="admin-sidebar-brand flex h-[100px] items-center justify-between border-b border-slate-100 px-4">
           <Link className="inline-flex min-w-0" to="/admin">
-            <BrandLogo size="sm" subtitle="Panel administrativo" />
+            <BrandLogo className="admin-brand" size="sm" subtitle="Panel administrativo" />
           </Link>
           <button
             aria-label="Cerrar menú"
@@ -98,8 +98,8 @@ function AdminLayout() {
           </button>
         </div>
 
-        <nav aria-label="Navegación administrativa" className="flex-1 overflow-y-auto px-3 py-5">
-          <p className="px-3 pb-3 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+        <nav aria-label="Navegación administrativa" className="admin-sidebar-nav flex-1 overflow-y-auto px-3 py-5">
+          <p className="admin-sidebar-section-label px-3 pb-3 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
             Gestión
           </p>
           <NavLink
@@ -128,21 +128,25 @@ function AdminLayout() {
           ))}
         </nav>
 
-        <div className="border-t border-slate-100 p-4">
-          <div className="mb-3 min-w-0 px-1">
-            <p className="text-[11px] font-medium text-slate-500">
-              Sesión administrativa
-            </p>
-            <p className="mt-1 truncate text-xs font-semibold text-slate-800">
-              {session.user.email}
-            </p>
+        <div className="admin-sidebar-footer border-t border-slate-100 p-4">
+          <div className="admin-sidebar-session">
+            <span className="admin-session-avatar">
+              <Icon name="user" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium">Sesión administrativa</p>
+              <p className="mt-1 truncate text-xs font-semibold">
+                {session.user.email}
+              </p>
+            </div>
           </div>
           <button
-            className="min-h-10 w-full rounded-lg border border-slate-200 px-3 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
+            className="admin-signout-button"
             disabled={signingOut}
             onClick={handleSignOut}
             type="button"
           >
+            <Icon name="log-out" />
             {signingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}
           </button>
         </div>

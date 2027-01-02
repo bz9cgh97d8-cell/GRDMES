@@ -12,10 +12,10 @@ import { supabaseClient } from '../../lib/supabaseClient.js'
 
 const dashboardMetrics = [
   { key: 'customers', title: 'Total de clientes', icon: 'users' },
-  { key: 'operatorsAvailable', title: 'Operadores disponibles', icon: 'tow' },
+  { key: 'operatorsAvailable', title: 'Operadores disponibles', icon: 'car' },
   { key: 'operatorsBusy', title: 'Operadores ocupados', icon: 'tow' },
-  { key: 'operatorsOffline', title: 'Operadores desconectados', icon: 'tow' },
-  { key: 'operatorsOutOfService', title: 'Fuera de servicio', icon: 'tow' },
+  { key: 'operatorsOffline', title: 'Operadores desconectados', icon: 'wifi-off' },
+  { key: 'operatorsOutOfService', title: 'Fuera de servicio', icon: 'wrench' },
   { key: 'requestsPending', title: 'Solicitudes pendientes', icon: 'clipboard' },
   { key: 'servicesActive', title: 'Servicios activos', icon: 'tow' },
   { key: 'servicesCompleted', title: 'Servicios completados', icon: 'check' },
@@ -37,6 +37,17 @@ const statusLabels = {
   cancelled: 'Cancelado',
 }
 
+function getRequestStatusClass(status) {
+  if (['completed', 'delivered', 'finalized'].includes(status)) {
+    return 'is-complete'
+  }
+  if (['received', 'pending_assignment'].includes(status)) {
+    return 'is-pending'
+  }
+  if (status === 'cancelled') return 'is-cancelled'
+  return 'is-active'
+}
+
 function AdminDashboardPage() {
   const { session } = useAuth()
   const role = session.user.app_metadata?.admin_role
@@ -44,6 +55,7 @@ function AdminDashboardPage() {
   const [dashboard, setDashboard] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [realtimeStatus, setRealtimeStatus] = useState('connecting')
   const latestDashboardRequest = useRef(0)
   const operatorAvailability = useRef(new Map())
 
@@ -79,6 +91,7 @@ function AdminDashboardPage() {
 
   useEffect(() => {
     let active = true
+    const channelStatuses = { operators: false, requests: false }
     const requestId = ++latestDashboardRequest.current
     loadDashboard()
       .then((nextDashboard) => {
@@ -163,6 +176,14 @@ function AdminDashboardPage() {
         refreshIfActive()
       }
     }
+    const updateRealtimeStatus = (channel, status) => {
+      channelStatuses[channel] = status === 'SUBSCRIBED'
+      setRealtimeStatus(
+        channelStatuses.operators && channelStatuses.requests
+          ? 'connected'
+          : 'reconnecting',
+      )
+    }
     void getAdminOperators()
       .then((operators) => {
         operatorAvailability.current = new Map(
@@ -178,12 +199,19 @@ function AdminDashboardPage() {
           )
         }
       })
-    const requestChannel = subscribeToAdminTowRequests(refreshIfActive)
+    const requestChannel = subscribeToAdminTowRequests(
+      refreshIfActive,
+      (status) => {
+        if (active) updateRealtimeStatus('requests', status)
+      },
+    )
     const operatorChannel =
       subscribeToAdminOperatorLocations(
         applyOperatorChange,
         (status) => {
-          if (active && status === 'SUBSCRIBED') refreshIfActive()
+          if (!active) return
+          updateRealtimeStatus('operators', status)
+          if (status === 'SUBSCRIBED') refreshIfActive()
         },
       )
     const interval = window.setInterval(refreshIfActive, 30000)
@@ -197,112 +225,150 @@ function AdminDashboardPage() {
     }
   }, [loadDashboard])
 
+  const realtimeLabel = {
+    connected: 'Realtime conectado',
+    connecting: 'Conectando Realtime',
+    reconnecting: 'Reconectando Realtime',
+  }[realtimeStatus]
+
   return (
-    <div>
-      <div className="admin-dashboard-hero flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="section-eyebrow">Resumen</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">
-            Dashboard
-          </h1>
-          <p className="mt-2 text-sm text-slate-600">
-            Vista general de la operación de asistencia con grúa.
-          </p>
-        </div>
-        <button
-          className="w-fit rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-          onClick={() => refreshDashboard()}
-          type="button"
-        >
-          {loading ? 'Actualizando...' : 'Actualizar datos'}
-        </button>
-      </div>
-
-      {error && (
-        <div className="mt-7 flex gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-4 text-sm leading-6 text-red-900">
-          <Icon className="mt-0.5 size-5 shrink-0" name="info" />
-          <p>{error}</p>
-        </div>
-      )}
-
-      <section
-        aria-label="Métricas operativas"
-        className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-5"
-      >
-        {dashboardMetrics.map((metric) => (
-          <article
-            className="rounded-xl border border-slate-200 bg-white p-5"
-            key={metric.title}
+    <div className="admin-dashboard-page">
+      <section className="admin-dashboard-hero">
+        <div className="admin-dashboard-topbar">
+          <div
+            aria-live="polite"
+            className={`admin-realtime-pill is-${realtimeStatus}`}
+            role="status"
           >
-            <div className="flex items-center gap-3">
-              <span className="grid size-10 place-items-center rounded-lg bg-slate-100 text-slate-600">
-                <Icon name={metric.icon} />
-              </span>
-              <h2 className="text-sm font-medium text-slate-600">
-                {metric.title}
-              </h2>
-            </div>
-            <p className="mt-5 text-2xl font-semibold tracking-tight text-slate-950">
-              {loading || !dashboard
-                ? '—'
-                : metric.key === 'income'
-                  ? dashboard.metrics[metric.key] === null
-                    ? 'Restringido'
-                    : Number(dashboard.metrics[metric.key]).toFixed(2)
-                  : dashboard.metrics[metric.key]}
+            <span aria-hidden="true" className="admin-realtime-dot" />
+            {realtimeLabel}
+          </div>
+          <div className="admin-profile-pill" title={session.user.email}>
+            <span className="admin-profile-avatar">
+              <Icon name="user" />
+            </span>
+            <span>{session.user.user_metadata?.job_title || 'Trabajo'}</span>
+            <Icon className="admin-profile-chevron" name="chevron-down" />
+          </div>
+        </div>
+
+        <div className="admin-dashboard-hero-content">
+          <div>
+            <p className="admin-dashboard-eyebrow">Resumen</p>
+            <h1>Dashboard</h1>
+            <p className="admin-dashboard-subtitle">
+              Vista general de la operación de asistencia con grúa.
             </p>
-            <p className="mt-1 text-xs text-slate-500">
-              {loading ? 'Cargando...' : 'Actualizado desde Supabase'}
-            </p>
-          </article>
-        ))}
+          </div>
+          <button
+            className="admin-refresh-button"
+            disabled={loading}
+            onClick={() => refreshDashboard()}
+            type="button"
+          >
+            <Icon className={loading ? 'admin-refreshing' : ''} name="chart" />
+            {loading ? 'Actualizando...' : 'Actualizar datos'}
+          </button>
+        </div>
+        <div aria-hidden="true" className="admin-hero-redline" />
       </section>
 
-      <section className="mt-7 overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-5 py-4">
-          <h2 className="font-semibold text-slate-950">Solicitudes recientes</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Solicitudes recibidas recientemente.
-          </p>
-        </div>
-        <div className="grid grid-cols-2 gap-3 border-b border-slate-100 bg-slate-50 px-5 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 sm:grid-cols-5">
-          <span>Número</span>
-          <span>Cliente</span>
-          <span>Servicio</span>
-          <span>Estado</span>
-          <span>Operador</span>
-        </div>
-        {dashboard?.recentRequests.length ? (
-          dashboard.recentRequests.map((request) => (
-            <div
-              className="grid grid-cols-2 gap-3 border-b border-slate-100 px-5 py-4 text-sm text-slate-700 last:border-0 sm:grid-cols-5"
-              key={request.id}
-            >
-              <span className="font-semibold text-slate-900">
-                {request.request_number}
-              </span>
-              <span>{request.customerName}</span>
-              <span>Grúa</span>
-              <span>{statusLabels[request.status] || request.status}</span>
-              <span>{request.operatorName}</span>
-            </div>
-          ))
-        ) : (
-          <p className="px-5 py-10 text-center text-sm text-slate-500">
-            {loading
-              ? 'Cargando solicitudes...'
-              : 'No hay solicitudes para mostrar.'}
-          </p>
+      <div className="admin-dashboard-content">
+        {error && (
+          <div className="admin-dashboard-error">
+            <Icon name="info" />
+            <p>{error}</p>
+          </div>
         )}
-        <div className="border-t border-slate-100 px-5 py-4">
-          <Link
-            className="text-sm font-semibold text-blue-800 hover:underline"
-            to="/admin/solicitudes"
-          >
-            Abrir bandeja de solicitudes
-          </Link>
+
+        <section
+          aria-label="Métricas operativas"
+          className="admin-dashboard-metrics"
+        >
+          {dashboardMetrics.map((metric) => (
+            <article className="admin-metric-card" key={metric.title}>
+              <div className="admin-metric-heading">
+                <span className="admin-metric-icon">
+                  <Icon name={metric.icon} />
+                </span>
+                <h2>{metric.title}</h2>
+              </div>
+              <p className="admin-metric-value">
+                {loading || !dashboard
+                  ? '—'
+                  : metric.key === 'income'
+                    ? dashboard.metrics[metric.key] === null
+                      ? 'Restringido'
+                      : Number(dashboard.metrics[metric.key]).toFixed(2)
+                    : dashboard.metrics[metric.key]}
+              </p>
+              <p className="admin-metric-caption">
+                {loading ? 'Cargando...' : 'Actualizado desde Supabase'}
+              </p>
+            </article>
+          ))}
+        </section>
+
+        <div className="admin-dashboard-lower">
+          <section className="admin-recent-card">
+            <div className="admin-recent-heading">
+              <span className="admin-recent-icon">
+                <Icon name="clock" />
+              </span>
+              <div>
+                <h2>Solicitudes recientes</h2>
+                <p>Solicitudes recibidas recientemente.</p>
+              </div>
+              <Link className="admin-view-all" to="/admin/solicitudes">
+                Ver todas
+                <Icon name="arrow-right" />
+              </Link>
+            </div>
+            <div className="admin-request-table">
+              <div className="admin-request-header">
+                <span>Número</span>
+                <span>Cliente</span>
+                <span>Servicio</span>
+                <span>Estado</span>
+                <span>Operador</span>
+              </div>
+              {dashboard?.recentRequests.length ? (
+                dashboard.recentRequests.map((request) => (
+                  <div className="admin-request-row" key={request.id}>
+                    <span className="admin-request-number">
+                      {request.request_number}
+                    </span>
+                    <span>{request.customerName}</span>
+                    <span>Grúa</span>
+                    <span>
+                      <span
+                        className={`admin-request-status ${getRequestStatusClass(request.status)}`}
+                      >
+                        {statusLabels[request.status] || request.status}
+                      </span>
+                    </span>
+                    <span>{request.operatorName}</span>
+                  </div>
+                ))
+              ) : (
+                <p className="admin-request-empty">
+                  {loading
+                    ? 'Cargando solicitudes...'
+                    : 'No hay solicitudes para mostrar.'}
+                </p>
+              )}
+            </div>
+          </section>
+
+          <aside aria-label="Siempre en ruta" className="admin-route-card">
+            <p>Siempre</p>
+            <p>
+              en <span>Ruta</span>
+            </p>
+            <span aria-hidden="true" className="admin-route-underline" />
+          </aside>
         </div>
-      </section>
+      </div>
     </div>
   )
 }
