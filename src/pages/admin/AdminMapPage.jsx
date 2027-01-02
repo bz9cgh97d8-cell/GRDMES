@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import LocationAddress from '../../components/maps/LocationAddress.jsx'
 import MapLibreMap from '../../components/maps/MapLibreMap.jsx'
 import Icon from '../../components/ui/Icon.jsx'
-import openFreeMapProvider from '../../services/maps/openFreeMapProvider.js'
+import openFreeMapDarkProvider from '../../services/maps/openFreeMapDarkProvider.js'
 import {
   getAdminOperators,
   getAdminTowRequests,
@@ -433,18 +433,11 @@ function AdminMapPage() {
               onMarkerSelect={(markerId) =>
                 setSelectedOperatorId(markerId.replace('operator:', ''))
               }
-              provider={openFreeMapProvider}
+              provider={openFreeMapDarkProvider}
               routeLegs={routeLegs}
               zoom={selectedOperator || routeResult?.status === 'available' ? 14 : 10}
             />
           </div>
-          <p className="px-1 pt-3 text-xs leading-5 text-slate-500">
-            Selecciona una grúa para ver sus datos. El estado depende del
-            heartbeat confirmado, no del movimiento: verde hasta 20 s, amarillo
-            de 20 a 60 s, gris sin comunicación reciente y rojo si el teléfono
-            confirma que el GPS está desactivado. La última posición conocida
-            se conserva mientras se recupera la conexión.
-          </p>
         </section>
 
         <aside className="space-y-5">

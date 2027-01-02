@@ -27,7 +27,7 @@ function AdminAccessDeniedPage() {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center bg-slate-50 px-5 py-12">
+    <main className="admin-shell grid min-h-screen place-items-center bg-slate-50 px-5 py-12">
       <section className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-7 text-center shadow-sm sm:p-9">
         <BrandLogo className="mb-6" size="sm" />
         <span className="mx-auto grid size-12 place-items-center rounded-xl bg-amber-50 text-amber-700">

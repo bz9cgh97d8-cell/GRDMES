@@ -199,7 +199,7 @@ function AdminDashboardPage() {
 
   return (
     <div>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="admin-dashboard-hero flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="section-eyebrow">Resumen</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">

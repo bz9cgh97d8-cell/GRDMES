@@ -178,7 +178,11 @@ una posición GPS. Las reglas de asignación requieren coordenadas y una posici�
 recibida durante los últimos dos minutos; el mapa puede conservar posiciones
 más antiguas como referencia visual. Los marcadores de las grúas usan la
 silueta transparente `public/tow-truck-marker.png`, con el color de estado
-GPS aplicado al marcador.
+GPS aplicado al marcador. El mapa administrativo conserva MapLibre y OpenFreeMap
+con su estilo cartográfico oscuro; el resto de mapas mantiene el estilo actual.
+El panel usa `public/admin-carbon-red.png` como textura y
+`public/admin-tow-transport.jpg` solo como decoración de la cabecera del
+dashboard.
 
 Las migraciones son archivos locales: deben aplicarse explícitamente al
 proyecto Supabase correcto. No se considera conectada ni lista para producción

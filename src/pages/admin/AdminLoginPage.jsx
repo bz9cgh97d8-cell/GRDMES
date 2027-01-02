@@ -40,7 +40,7 @@ function AdminLoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-5 py-12">
+    <main className="admin-shell flex min-h-screen items-center justify-center bg-slate-50 px-5 py-12">
       <div className="w-full max-w-md">
         <Link
           aria-label="Volver al inicio"
@@ -123,7 +123,7 @@ function AdminAlert({ message }) {
 
 export function AdminStatus({ message }) {
   return (
-    <main className="grid min-h-screen place-items-center bg-slate-50 px-5">
+    <main className="admin-shell grid min-h-screen place-items-center bg-slate-50 px-5">
       <p aria-live="polite" className="text-sm font-medium text-slate-600">
         {message}
       </p>

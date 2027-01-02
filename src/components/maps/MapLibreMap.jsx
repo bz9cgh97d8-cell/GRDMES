@@ -155,6 +155,7 @@ function MapLibreMap({
       attributionControl: true,
       center: initialViewRef.current.center,
       container: containerRef.current,
+      customAttribution: provider.attribution,
       style: provider.styleUrl,
       zoom: initialViewRef.current.zoom,
     })
@@ -238,7 +239,7 @@ function MapLibreMap({
       map.remove()
       mapRef.current = null
     }
-  }, [provider.styleUrl])
+  }, [provider.attribution, provider.styleUrl])
 
   useEffect(() => {
     if (!loaded || !mapRef.current) return
