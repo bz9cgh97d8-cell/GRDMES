@@ -61,20 +61,6 @@ function isOperatorDispatchEligible(operator, now) {
   )
 }
 
-const statusOptions = [
-  'received',
-  'pending_assignment',
-  'operator_assigned',
-  'accepted',
-  'picked_up',
-  'delivered',
-  'finalized',
-  'operator_en_route',
-  'operator_on_site',
-  'completed',
-  'cancelled',
-]
-
 function AdminRequestsPage() {
   const { session } = useAuth()
   const role = session.user.app_metadata?.admin_role || 'owner'
@@ -84,7 +70,6 @@ function AdminRequestsPage() {
   const [operators, setOperators] = useState([])
   const [selectedOperatorIds, setSelectedOperatorIds] = useState({})
   const [currentTime, setCurrentTime] = useState(() => Date.now())
-  const [filter, setFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -196,13 +181,6 @@ function AdminRequestsPage() {
     }
   }, [loadRequests])
 
-  const visibleRequests = useMemo(
-    () =>
-      filter === 'all'
-        ? requests
-        : requests.filter((request) => request.status === filter),
-    [filter, requests],
-  )
   const profileById = useMemo(
     () => new Map(profiles.map((profile) => [profile.id, profile])),
     [profiles],
@@ -285,36 +263,21 @@ function AdminRequestsPage() {
       {error && <Alert message={error} />}
       {notice && <p className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{notice}</p>}
 
-      <div className="mt-6 flex flex-wrap items-end gap-3">
-        <label className="block text-xs font-semibold text-slate-700">
-          Estado
-          <select
-            className="auth-input min-w-56"
-            onChange={(event) => setFilter(event.target.value)}
-            value={filter}
-          >
-            <option value="all">Todos los estados</option>
-            {statusOptions.map((status) => (
-              <option key={status} value={status}>
-                {statusLabels[status]}
-              </option>
-            ))}
-          </select>
-        </label>
+      <div className="mt-6">
         <p className="pb-3 text-sm text-slate-500">
-          {visibleRequests.length} solicitud{visibleRequests.length === 1 ? '' : 'es'}
+          {requests.length} solicitud{requests.length === 1 ? '' : 'es'}
         </p>
       </div>
 
       {loading ? (
         <p className="mt-8 text-sm text-slate-500">Cargando solicitudes...</p>
-      ) : visibleRequests.length === 0 ? (
+      ) : requests.length === 0 ? (
         <div className="mt-5 rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-12 text-center text-sm text-slate-500">
-          No hay solicitudes{filter === 'all' ? '' : ` con estado “${statusLabels[filter]}”`}.
+          No hay solicitudes.
         </div>
       ) : (
         <div className="mt-5 space-y-4">
-          {visibleRequests.map((request) => {
+          {requests.map((request) => {
             const customer = profileById.get(request.customer_id)
             const assignedOperator = operatorById.get(request.assigned_operator_id)
             const canManuallyAssign =

@@ -55,6 +55,8 @@ operadores, precios, pagos ni posiciones GPS ficticios.
    - `supabase/migrations/20261226163000_operator_request_progress.sql`
    - `supabase/migrations/20261226170000_auto_assign_nearest_operator.sql`
    - `supabase/migrations/20261228190000_osrm_routes_coverage.sql`
+   - `supabase/migrations/20261231160000_operator_location_heartbeat.sql`
+   - `supabase/migrations/20270101211400_current_service_tracking_only.sql`
 5. Confirma que las migraciones finalizaron sin error antes de probar las
    páginas privadas.
 6. Configura un endpoint OSRM administrado por la empresa y guarda su URL base

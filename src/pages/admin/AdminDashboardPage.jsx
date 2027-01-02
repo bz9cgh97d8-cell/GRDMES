@@ -55,7 +55,6 @@ function AdminDashboardPage() {
   const [dashboard, setDashboard] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [realtimeStatus, setRealtimeStatus] = useState('connecting')
   const latestDashboardRequest = useRef(0)
   const operatorAvailability = useRef(new Map())
 
@@ -91,7 +90,6 @@ function AdminDashboardPage() {
 
   useEffect(() => {
     let active = true
-    const channelStatuses = { operators: false, requests: false }
     const requestId = ++latestDashboardRequest.current
     loadDashboard()
       .then((nextDashboard) => {
@@ -176,14 +174,6 @@ function AdminDashboardPage() {
         refreshIfActive()
       }
     }
-    const updateRealtimeStatus = (channel, status) => {
-      channelStatuses[channel] = status === 'SUBSCRIBED'
-      setRealtimeStatus(
-        channelStatuses.operators && channelStatuses.requests
-          ? 'connected'
-          : 'reconnecting',
-      )
-    }
     void getAdminOperators()
       .then((operators) => {
         operatorAvailability.current = new Map(
@@ -201,16 +191,12 @@ function AdminDashboardPage() {
       })
     const requestChannel = subscribeToAdminTowRequests(
       refreshIfActive,
-      (status) => {
-        if (active) updateRealtimeStatus('requests', status)
-      },
     )
     const operatorChannel =
       subscribeToAdminOperatorLocations(
         applyOperatorChange,
         (status) => {
           if (!active) return
-          updateRealtimeStatus('operators', status)
           if (status === 'SUBSCRIBED') refreshIfActive()
         },
       )
@@ -225,32 +211,20 @@ function AdminDashboardPage() {
     }
   }, [loadDashboard])
 
-  const realtimeLabel = {
-    connected: 'Realtime conectado',
-    connecting: 'Conectando Realtime',
-    reconnecting: 'Reconectando Realtime',
-  }[realtimeStatus]
-
   return (
     <div className="admin-dashboard-page">
       <section className="admin-dashboard-hero">
-        <div className="admin-dashboard-topbar">
-          <div
-            aria-live="polite"
-            className={`admin-realtime-pill is-${realtimeStatus}`}
-            role="status"
-          >
-            <span aria-hidden="true" className="admin-realtime-dot" />
-            {realtimeLabel}
+        {session.user.user_metadata?.job_title && (
+          <div className="admin-dashboard-topbar">
+            <div className="admin-profile-pill" title={session.user.email}>
+              <span className="admin-profile-avatar">
+                <Icon name="user" />
+              </span>
+              <span>{session.user.user_metadata.job_title}</span>
+              <Icon className="admin-profile-chevron" name="chevron-down" />
+            </div>
           </div>
-          <div className="admin-profile-pill" title={session.user.email}>
-            <span className="admin-profile-avatar">
-              <Icon name="user" />
-            </span>
-            <span>{session.user.user_metadata?.job_title || 'Trabajo'}</span>
-            <Icon className="admin-profile-chevron" name="chevron-down" />
-          </div>
-        </div>
+        )}
 
         <div className="admin-dashboard-hero-content">
           <div>
@@ -301,9 +275,6 @@ function AdminDashboardPage() {
                       ? 'Restringido'
                       : Number(dashboard.metrics[metric.key]).toFixed(2)
                     : dashboard.metrics[metric.key]}
-              </p>
-              <p className="admin-metric-caption">
-                {loading ? 'Cargando...' : 'Actualizado desde Supabase'}
               </p>
             </article>
           ))}
