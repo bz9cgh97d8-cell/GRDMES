@@ -338,7 +338,13 @@ function MapLibreMap({
         })
         markersRef.current.set(item.id, mapMarker)
       } else {
-        mapMarker.setLngLat(item.coordinates)
+        const position = mapMarker.getLngLat()
+        if (
+          position.lng !== item.coordinates[0] ||
+          position.lat !== item.coordinates[1]
+        ) {
+          mapMarker.setLngLat(item.coordinates)
+        }
         mapMarker.setDraggable(Boolean(item.draggable))
         const element = mapMarker.getElement()
         updateMarkerElement(element, item)
