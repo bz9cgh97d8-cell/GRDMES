@@ -1235,33 +1235,33 @@ a {
 
 .admin-shell .maplibregl-ctrl-group {
   overflow: hidden;
-  border: 1px solid var(--admin-border);
+  border: 1px solid rgb(15 23 42 / 16%);
   border-radius: 0.75rem;
-  background: rgb(17 18 22 / 94%);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  background: #fff;
+  box-shadow: 0 4px 14px rgb(15 23 42 / 16%);
 }
 
 .admin-shell .maplibregl-ctrl-group button {
-  background-color: transparent;
+  background-color: #fff;
 }
 
 .admin-shell .maplibregl-ctrl-group button:hover {
-  background-color: rgb(255 255 255 / 10%);
+  background-color: #f1f5f9;
 }
 
 .admin-shell .maplibregl-ctrl button .maplibregl-ctrl-icon {
-  filter: invert(1) brightness(0.85);
+  filter: none;
 }
 
 .admin-shell .maplibregl-ctrl-attrib {
-  border: 1px solid var(--admin-border);
+  border: 1px solid rgb(15 23 42 / 16%);
   border-radius: 0.5rem;
-  background: rgb(17 18 22 / 88%);
-  color: #d4d4d8;
+  background: rgb(255 255 255 / 92%);
+  color: #334155;
 }
 
 .admin-shell .maplibregl-ctrl-attrib a {
-  color: #fb7185;
+  color: #1d4ed8;
 }
 
 @media (max-width: 1023px) {

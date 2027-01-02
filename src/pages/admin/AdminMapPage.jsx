@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import LocationAddress from '../../components/maps/LocationAddress.jsx'
 import MapLibreMap from '../../components/maps/MapLibreMap.jsx'
 import Icon from '../../components/ui/Icon.jsx'
-import openFreeMapDarkProvider from '../../services/maps/openFreeMapDarkProvider.js'
+import openFreeMapProvider from '../../services/maps/openFreeMapProvider.js'
 import {
   getAdminOperators,
   getAdminTowRequests,
@@ -35,11 +35,19 @@ const requestStatusLabels = {
   operator_en_route: 'Operador en camino',
   operator_on_site: 'Operador en ubicación',
 }
+const availabilityLabels = {
+  available: 'Disponible',
+  busy: 'En asistencia',
+  offline: 'No disponible',
+  out_of_service: 'Fuera de servicio',
+}
 
 function AdminMapPage() {
   const [operators, setOperators] = useState([])
   const [requests, setRequests] = useState([])
   const [selectedOperatorId, setSelectedOperatorId] = useState('')
+  const [selectedOperatorFocusCoordinates, setSelectedOperatorFocusCoordinates] =
+    useState(null)
   const [mapViewportInteracted, setMapViewportInteracted] = useState(false)
   const [routeState, setRouteState] = useState({
     requestId: null,
@@ -183,11 +191,15 @@ function AdminMapPage() {
     () =>
       operators.filter(
         (operator) =>
-          ['available', 'busy'].includes(operator.availability) &&
           Number.isFinite(operator.current_latitude) &&
-          Number.isFinite(operator.current_longitude),
+          Number.isFinite(operator.current_longitude) &&
+          (['available', 'busy'].includes(operator.availability) ||
+            getOperatorGpsSignal(operator, currentTime) !== 'stale'),
       ),
-    [operators],
+    [currentTime, operators],
+  )
+  const connectedOperators = locatedOperators.filter(
+    (operator) => getOperatorGpsSignal(operator, currentTime) !== 'stale',
   )
   const gpsSignalCounts = locatedOperators.reduce(
     (counts, operator) => {
@@ -223,12 +235,47 @@ function AdminMapPage() {
   const selectedOperator = locatedOperators.find(
     (operator) => operator.id === selectedOperatorId,
   )
-  const selectedRequests = activeRequests.filter(
-    (request) => request.assigned_operator_id === selectedOperatorId,
-  )
+  const selectedRequests = selectedOperator
+    ? activeRequests.filter(
+        (request) => request.assigned_operator_id === selectedOperatorId,
+      )
+    : []
   const selectedRequest = selectedRequests[0] || null
+  const selectedRequestMapId = selectedRequest?.id
+  const selectedPickupLongitude = selectedRequest?.pickup_longitude
+  const selectedPickupLatitude = selectedRequest?.pickup_latitude
+  const selectedDestinationLongitude = selectedRequest?.destination_longitude
+  const selectedDestinationLatitude = selectedRequest?.destination_latitude
+  const selectedAssistanceCoordinates = []
+  if (selectedOperatorFocusCoordinates && selectedRequestMapId) {
+    selectedAssistanceCoordinates.push(selectedOperatorFocusCoordinates)
+    if (
+      Number.isFinite(selectedPickupLongitude) &&
+      Number.isFinite(selectedPickupLatitude)
+    ) {
+      selectedAssistanceCoordinates.push([
+        selectedPickupLongitude,
+        selectedPickupLatitude,
+      ])
+    }
+    if (
+      Number.isFinite(selectedDestinationLongitude) &&
+      Number.isFinite(selectedDestinationLatitude)
+    ) {
+      selectedAssistanceCoordinates.push([
+        selectedDestinationLongitude,
+        selectedDestinationLatitude,
+      ])
+    }
+  }
 
   const selectOperator = (operatorId) => {
+    const operator = locatedOperators.find((item) => item.id === operatorId)
+    setSelectedOperatorFocusCoordinates(
+      operator
+        ? [operator.current_longitude, operator.current_latitude]
+        : null,
+    )
     setMapViewportInteracted(false)
     setSelectedOperatorId(operatorId)
   }
@@ -258,11 +305,9 @@ function AdminMapPage() {
   const mapMarkers = [
     ...locatedOperators.map((operator) => {
         const signal = getOperatorGpsSignal(operator, currentTime)
-        const availabilityLabel =
-          operator.availability === 'available' ? 'Disponible' : 'En asistencia'
         return {
           id: `operator:${operator.id}`,
-          label: `${operator.full_name} · ${availabilityLabel} · ${getGpsSignalLabel(signal)}`,
+          label: `${operator.full_name} · ${availabilityLabels[operator.availability] || 'No disponible'} · ${getGpsSignalLabel(signal)}`,
           color: getGpsSignalColor(signal),
           icon: 'tow',
           coordinates: [operator.current_longitude, operator.current_latitude],
@@ -358,6 +403,16 @@ function AdminMapPage() {
         : [],
     [routeResult],
   )
+  const fitCoordinates =
+    routeResult?.status === 'available'
+      ? [
+          ...(selectedOperatorFocusCoordinates
+            ? [selectedOperatorFocusCoordinates]
+            : []),
+          ...routeResult.legs.operatorToPickup.geometry.coordinates,
+          ...routeResult.legs.pickupToDestination.geometry.coordinates,
+        ]
+      : selectedAssistanceCoordinates
 
   return (
     <div>
@@ -426,22 +481,15 @@ function AdminMapPage() {
                     ]
                   : initialCenter
               }
-              fitCoordinates={
-                routeResult?.status === 'available'
-                  ? [
-                      ...routeResult.legs.operatorToPickup.geometry
-                        .coordinates,
-                      ...routeResult.legs.pickupToDestination.geometry
-                        .coordinates,
-                    ]
-                  : []
-              }
+              fitCoordinates={fitCoordinates}
               markers={mapMarkers}
               onUserMapInteraction={() => setMapViewportInteracted(true)}
-              onMarkerSelect={(markerId) =>
-                selectOperator(markerId.replace('operator:', ''))
-              }
-              provider={openFreeMapDarkProvider}
+              onMarkerSelect={(markerId) => {
+                if (markerId.startsWith('operator:')) {
+                  selectOperator(markerId.slice('operator:'.length))
+                }
+              }}
+              provider={openFreeMapProvider}
               routeLegs={routeLegs}
               zoom={selectedOperator || routeResult?.status === 'available' ? 14 : 10}
             />
@@ -453,72 +501,70 @@ function AdminMapPage() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-slate-950">
-                  Operadores en el mapa
+                  Operadores conectados
                 </h2>
               </div>
               <Icon className="text-blue-800" name="tow" />
             </div>
-            {locatedOperators.length === 0 ? (
+            {connectedOperators.length === 0 ? (
               <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
-                No hay operadores con una ubicación GPS guardada.
+                No hay operadores conectados con una ubicación disponible.
               </p>
             ) : (
               <ul className="mt-4 space-y-2">
-                {locatedOperators.map((operator) => {
+                {connectedOperators.map((operator) => {
                   const signal = getOperatorGpsSignal(operator, currentTime)
                   const availabilityLabel =
-                    operator.availability === 'available'
-                      ? 'Disponible'
-                      : 'En asistencia'
+                    availabilityLabels[operator.availability] ||
+                    'No disponible'
                   return (
-                  <li key={operator.id}>
-                    <button
-                      className={`flex min-h-12 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition ${
-                        selectedOperatorId === operator.id
-                          ? 'border-blue-300 bg-blue-50'
-                          : 'border-slate-200 hover:bg-slate-50'
-                      }`}
-                      onClick={() => selectOperator(operator.id)}
-                      type="button"
-                    >
-                      <span
-                        className="grid size-9 shrink-0 place-items-center rounded-full text-white"
-                        style={{ backgroundColor: getGpsSignalColor(signal) }}
+                    <li key={operator.id}>
+                      <button
+                        className={`flex min-h-12 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition ${
+                          selectedOperatorId === operator.id
+                            ? 'border-red-400 bg-red-950/50'
+                            : 'border-slate-200 hover:bg-white/10'
+                        }`}
+                        onClick={() => selectOperator(operator.id)}
+                        type="button"
                       >
-                        <Icon className="size-5" name="tow" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-slate-900">
-                          {operator.full_name}
+                        <span
+                          className="grid size-9 shrink-0 place-items-center rounded-full text-white"
+                          style={{
+                            backgroundColor: getGpsSignalColor(signal),
+                          }}
+                        >
+                          <Icon className="size-5" name="tow" />
                         </span>
-                        <span className="mt-0.5 block text-xs text-slate-600">
-                          {getGpsSignalLabel(signal)} · {availabilityLabel}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-slate-900">
+                            {operator.full_name}
+                          </span>
+                          <span className="mt-0.5 block text-xs text-slate-600">
+                            {getGpsSignalLabel(signal)} · {availabilityLabel}
+                          </span>
                         </span>
-                      </span>
-                    </button>
-                  </li>
+                      </button>
+                    </li>
                   )
                 })}
               </ul>
             )}
           </section>
 
-          <section className="rounded-2xl border border-slate-200 bg-white p-5">
-            <h2 className="text-sm font-semibold text-slate-950">
-              {selectedOperator
-                ? 'Detalle del operador'
-                : 'Detalle en tiempo real'}
-            </h2>
-            {selectedOperator ? (
+          {selectedOperator && (
+            <section className="rounded-2xl border border-slate-200 bg-white p-5">
+              <h2 className="text-sm font-semibold text-slate-950">
+                Detalle del operador
+              </h2>
               <div className="mt-3 space-y-2 text-sm">
                 <p className="font-medium text-slate-900">{selectedOperator.full_name}</p>
                 <p className="text-slate-600">{selectedOperator.phone}</p>
                 <p className="text-slate-600">{selectedOperator.email}</p>
                 <p className="text-slate-600">
                   Estado operativo:{' '}
-                  {selectedOperator.availability === 'available'
-                    ? 'Disponible'
-                    : 'En asistencia'}
+                  {availabilityLabels[selectedOperator.availability] ||
+                    'No disponible'}
                   {' · '}
                   {[selectedOperator.district, selectedOperator.province]
                     .filter(Boolean)
@@ -546,7 +592,7 @@ function AdminMapPage() {
                     ? `Última lectura GPS: ${new Date(selectedOperator.last_location_at).toLocaleTimeString('es-PA')}`
                     : 'Sin registro de lectura GPS'}
                 </p>
-                {selectedOperator.availability === 'busy' && (
+                {selectedRequests.length > 0 && (
                   <div className="mt-4 border-t border-slate-200 pt-4">
                     <h3 className="font-semibold text-slate-900">
                       Asistencia asignada
@@ -646,13 +692,8 @@ function AdminMapPage() {
                   </div>
                 )}
               </div>
-            ) : (
-              <p className="mt-2 text-sm leading-6 text-slate-600">
-                Selecciona un operador en el mapa o en la lista para ver sus
-                datos y, si está en asistencia, la información del servicio.
-              </p>
-            )}
-          </section>
+            </section>
+          )}
         </aside>
       </div>
     </div>

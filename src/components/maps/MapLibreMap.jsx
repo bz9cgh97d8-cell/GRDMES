@@ -239,13 +239,17 @@ function MapLibreMap({
         onLocationSelectRef.current?.([event.lngLat.lng, event.lngLat.lat])
       }
     })
-    const handleUserMapInteraction = (event) => {
+    const handleUserZoom = (event) => {
       if (!event.originalEvent) return
       lastViewportRef.current = null
       onUserMapInteractionRef.current?.()
     }
-    map.on('dragstart', handleUserMapInteraction)
-    map.on('zoomstart', handleUserMapInteraction)
+    const handleUserDrag = () => {
+      lastViewportRef.current = null
+      onUserMapInteractionRef.current?.()
+    }
+    map.on('dragstart', handleUserDrag)
+    map.on('zoomstart', handleUserZoom)
 
     return () => {
       mapMarkers.forEach((mapMarker) => mapMarker.remove())
@@ -275,8 +279,9 @@ function MapLibreMap({
     if (
       previousViewport &&
       previousViewport.zoom === zoom &&
-      areCoordinatesEqual(previousViewport.center, [center]) &&
-      areCoordinatesEqual(previousViewport.fitCoordinates, fitCoordinates)
+      areCoordinatesEqual(previousViewport.fitCoordinates, fitCoordinates) &&
+      (fitCoordinates.length > 1 ||
+        areCoordinatesEqual(previousViewport.center, [center]))
     ) {
       return
     }
