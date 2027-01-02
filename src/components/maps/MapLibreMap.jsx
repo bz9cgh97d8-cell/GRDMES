@@ -98,9 +98,11 @@ function MapLibreMap({
   markers = emptyMarkers,
   routeLegs = emptyRouteLegs,
   coveragePolygon = null,
+  followCenter = true,
   onMarkerSelect,
   onMarkerDragEnd,
   onLocationSelect,
+  onUserMapInteraction,
   provider,
   selectionEnabled = false,
   zoom = 12,
@@ -112,6 +114,7 @@ function MapLibreMap({
   const onLocationSelectRef = useRef(onLocationSelect)
   const onMarkerSelectRef = useRef(onMarkerSelect)
   const onMarkerDragEndRef = useRef(onMarkerDragEnd)
+  const onUserMapInteractionRef = useRef(onUserMapInteraction)
   const selectionEnabledRef = useRef(selectionEnabled)
   const initialViewRef = useRef({ center, zoom })
   const [loaded, setLoaded] = useState(false)
@@ -143,6 +146,10 @@ function MapLibreMap({
   useEffect(() => {
     onMarkerDragEndRef.current = onMarkerDragEnd
   }, [onMarkerDragEnd])
+
+  useEffect(() => {
+    onUserMapInteractionRef.current = onUserMapInteraction
+  }, [onUserMapInteraction])
 
   useEffect(() => {
     selectionEnabledRef.current = selectionEnabled
@@ -232,6 +239,13 @@ function MapLibreMap({
         onLocationSelectRef.current?.([event.lngLat.lng, event.lngLat.lat])
       }
     })
+    const handleUserMapInteraction = (event) => {
+      if (!event.originalEvent) return
+      lastViewportRef.current = null
+      onUserMapInteractionRef.current?.()
+    }
+    map.on('dragstart', handleUserMapInteraction)
+    map.on('zoomstart', handleUserMapInteraction)
 
     return () => {
       mapMarkers.forEach((mapMarker) => mapMarker.remove())
@@ -255,7 +269,7 @@ function MapLibreMap({
   }, [coveragePolygon, loaded, routeLegs])
 
   useEffect(() => {
-    if (!loaded || !mapRef.current) return
+    if (!loaded || !mapRef.current || !followCenter) return
 
     const previousViewport = lastViewportRef.current
     if (
@@ -284,7 +298,7 @@ function MapLibreMap({
       return
     }
     mapRef.current.easeTo({ center, duration: 700, zoom })
-  }, [center, fitCoordinates, loaded, zoom])
+  }, [center, fitCoordinates, followCenter, loaded, zoom])
 
   useEffect(() => {
     if (!mapRef.current) return

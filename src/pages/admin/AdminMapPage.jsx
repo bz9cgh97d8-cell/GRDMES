@@ -40,6 +40,7 @@ function AdminMapPage() {
   const [operators, setOperators] = useState([])
   const [requests, setRequests] = useState([])
   const [selectedOperatorId, setSelectedOperatorId] = useState('')
+  const [mapViewportInteracted, setMapViewportInteracted] = useState(false)
   const [routeState, setRouteState] = useState({
     requestId: null,
     data: null,
@@ -227,6 +228,11 @@ function AdminMapPage() {
   )
   const selectedRequest = selectedRequests[0] || null
 
+  const selectOperator = (operatorId) => {
+    setMapViewportInteracted(false)
+    setSelectedOperatorId(operatorId)
+  }
+
   useEffect(() => {
     if (!import.meta.env.DEV) return
     for (const operator of locatedOperators) {
@@ -409,6 +415,7 @@ function AdminMapPage() {
           </div>
           <div className="h-[min(68vh,720px)] min-h-[430px]">
             <MapLibreMap
+              followCenter={!mapViewportInteracted}
               center={
                 routeResult?.status === 'available'
                   ? routeResult.operatorCoordinates
@@ -430,8 +437,9 @@ function AdminMapPage() {
                   : []
               }
               markers={mapMarkers}
+              onUserMapInteraction={() => setMapViewportInteracted(true)}
               onMarkerSelect={(markerId) =>
-                setSelectedOperatorId(markerId.replace('operator:', ''))
+                selectOperator(markerId.replace('operator:', ''))
               }
               provider={openFreeMapDarkProvider}
               routeLegs={routeLegs}
@@ -470,7 +478,7 @@ function AdminMapPage() {
                           ? 'border-blue-300 bg-blue-50'
                           : 'border-slate-200 hover:bg-slate-50'
                       }`}
-                      onClick={() => setSelectedOperatorId(operator.id)}
+                      onClick={() => selectOperator(operator.id)}
                       type="button"
                     >
                       <span

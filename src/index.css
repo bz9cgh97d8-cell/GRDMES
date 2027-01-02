@@ -582,40 +582,52 @@ a {
 
 .admin-sidebar-brand {
   border-color: rgb(255 255 255 / 10%);
+  flex: 0 0 5rem;
+  height: 5rem;
+}
+
+.admin-sidebar-nav {
+  min-height: 0;
+  overflow: hidden;
+  padding-block: 0.5rem;
 }
 
 .admin-sidebar-section-label {
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.4rem;
   border-bottom: 1px solid rgb(239 68 68 / 70%);
   color: #f4f4f5;
+  padding-bottom: 0.4rem;
 }
 
 .admin-shell .admin-sidebar-nav .admin-nav-link {
-  min-height: 2.75rem;
-  margin-bottom: 0.2rem;
+  min-height: 2.15rem;
+  margin-bottom: 0.12rem;
   border-radius: 0.75rem;
+  gap: 0.55rem;
   color: #ededf0;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
+  padding: 0.35rem 0.6rem;
 }
 
 .admin-sidebar-footer {
   border-color: rgb(255 255 255 / 12%);
   background: linear-gradient(0deg, rgb(25 9 11 / 72%), transparent);
+  padding: 0.55rem 0.75rem;
 }
 
 .admin-sidebar-session {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 0.65rem;
-  margin-bottom: 0.8rem;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
   color: #c4c4cc;
 }
 
 .admin-session-avatar {
   display: grid;
-  width: 2rem;
-  height: 2rem;
+  width: 1.65rem;
+  height: 1.65rem;
   flex: 0 0 auto;
   place-items: center;
   border: 1px solid rgb(255 255 255 / 15%);
@@ -631,16 +643,16 @@ a {
 
 .admin-signout-button {
   display: flex;
-  min-height: 2.5rem;
+  min-height: 2.15rem;
   width: 100%;
   align-items: center;
   justify-content: center;
-  gap: 0.45rem;
+  gap: 0.4rem;
   border: 1px solid rgb(255 255 255 / 22%);
   border-radius: 0.65rem;
   background: linear-gradient(105deg, #ff1717, #b8000b);
   color: #fff;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 700;
   box-shadow: 0 0 20px rgb(255 0 0 / 20%);
 }
@@ -1260,6 +1272,78 @@ a {
   .admin-shell > div > header {
     height: calc(72px + env(safe-area-inset-top));
     padding-top: env(safe-area-inset-top);
+  }
+}
+
+@media (max-height: 680px) {
+  .admin-sidebar-brand {
+    flex-basis: 4.25rem;
+    height: 4.25rem;
+  }
+
+  .admin-brand .brand-logo-image {
+    width: 3.5rem;
+    height: 3.5rem;
+  }
+
+  .admin-sidebar-nav {
+    padding-block: 0.35rem;
+  }
+
+  .admin-sidebar-section-label {
+    margin-bottom: 0.25rem;
+    padding-bottom: 0.25rem;
+  }
+
+  .admin-shell .admin-sidebar-nav .admin-nav-link {
+    min-height: 1.85rem;
+    margin-bottom: 0.08rem;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.72rem;
+  }
+
+  .admin-sidebar-footer {
+    padding: 0.4rem 0.65rem;
+  }
+
+  .admin-sidebar-session {
+    margin-bottom: 0.25rem;
+  }
+
+  .admin-signout-button {
+    min-height: 1.9rem;
+  }
+}
+
+@media (max-height: 560px) {
+  .admin-sidebar-brand {
+    flex-basis: 3.6rem;
+    height: 3.6rem;
+  }
+
+  .admin-brand .brand-logo-image {
+    width: 2.8rem;
+    height: 2.8rem;
+  }
+
+  .admin-sidebar-section-label {
+    margin-bottom: 0.15rem;
+    padding-bottom: 0.15rem;
+  }
+
+  .admin-shell .admin-sidebar-nav .admin-nav-link {
+    min-height: 1.6rem;
+    margin-bottom: 0.03rem;
+    padding: 0.15rem 0.45rem;
+    font-size: 0.68rem;
+  }
+
+  .admin-sidebar-footer {
+    padding: 0.3rem 0.6rem;
+  }
+
+  .admin-signout-button {
+    min-height: 1.7rem;
   }
 }
 
