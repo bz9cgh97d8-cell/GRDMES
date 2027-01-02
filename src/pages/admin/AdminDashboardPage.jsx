@@ -12,11 +12,11 @@ import { supabaseClient } from '../../lib/supabaseClient.js'
 
 const dashboardMetrics = [
   { key: 'customers', title: 'Total de clientes', icon: 'users' },
-  { key: 'operatorsAvailable', title: 'Operadores disponibles', icon: 'car' },
+  { key: 'operatorsAvailable', title: 'Operadores disponibles', icon: 'user-check' },
   { key: 'operatorsBusy', title: 'Operadores ocupados', icon: 'tow' },
   { key: 'operatorsOffline', title: 'Operadores desconectados', icon: 'wifi-off' },
   { key: 'operatorsOutOfService', title: 'Fuera de servicio', icon: 'wrench' },
-  { key: 'requestsPending', title: 'Solicitudes pendientes', icon: 'clipboard' },
+  { key: 'requestsPending', title: 'Solicitudes pendientes', icon: 'clock' },
   { key: 'servicesActive', title: 'Servicios activos', icon: 'tow' },
   { key: 'servicesCompleted', title: 'Servicios completados', icon: 'check' },
   { key: 'membershipsActive', title: 'Membresías activas', icon: 'shield' },
