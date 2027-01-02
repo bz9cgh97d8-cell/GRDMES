@@ -182,10 +182,8 @@ más antiguas como referencia visual. Los marcadores de las grúas usan la
 silueta transparente `public/tow-truck-marker.png`, con el color de estado
 GPS aplicado al marcador. El mapa administrativo conserva MapLibre y OpenFreeMap
 con su estilo cartográfico claro; el resto de mapas mantiene el estilo actual.
-El panel usa `public/admin-carbon-red.png` como textura y
-`public/admin-dashboard-panorama.jpg` como decoración de la cabecera del
-dashboard de escritorio; en móvil conserva la fotografía
-`public/admin-tow-transport.jpg`.
+El panel administrativo conserva superficies claras y no utiliza fondos
+decorativos ni imágenes de ambientación.
 
 Las migraciones son archivos locales: deben aplicarse explícitamente al
 proyecto Supabase correcto. No se considera conectada ni lista para producción

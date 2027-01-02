@@ -330,14 +330,6 @@ function AdminDashboardPage() {
               )}
             </div>
           </section>
-
-          <aside aria-label="Siempre en ruta" className="admin-route-card">
-            <p>Siempre</p>
-            <p>
-              en <span>Ruta</span>
-            </p>
-            <span aria-hidden="true" className="admin-route-underline" />
-          </aside>
         </div>
       </div>
     </div>

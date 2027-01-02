@@ -522,8 +522,8 @@ function AdminMapPage() {
                       <button
                         className={`flex min-h-12 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition ${
                           selectedOperatorId === operator.id
-                            ? 'border-red-400 bg-red-950/50'
-                            : 'border-slate-200 hover:bg-white/10'
+                            ? 'border-red-300 bg-red-50'
+                            : 'border-slate-200 hover:bg-slate-50'
                         }`}
                         onClick={() => selectOperator(operator.id)}
                         type="button"
